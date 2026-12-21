@@ -1,0 +1,132 @@
+// Baked sky occlusion for the whole play area.
+// At load, the static world is photographed straight down to get the height of everything (deck, walls, arches, roofs).
+// From that height map we work out how much open sky each spot can see, and every surface's ambient light
+// (the soft fill from the sky, not the sun) is scaled by it. Corners, the foot of walls, the space between buildings
+// and anything under an arch or a roof fall into soft shadow, the way bounced light behaves in real places.
+import * as THREE from 'three';
+
+export const HF = { tHF: { value: null }, uHF: { value: new THREE.Vector4() }, uHFk: { value: 1 } };
+
+// shader code shared by every lit material that opts in with USE_HFAO
+const C = THREE.ShaderChunk;
+C.common += `
+#ifdef USE_HFAO
+  varying vec3 vHfW;
+  uniform sampler2D tHF; uniform vec4 uHF; uniform float uHFk;
+#endif`;
+C.project_vertex += `
+#ifdef USE_HFAO
+  vHfW = transpose(mat3(viewMatrix)) * (mvPosition.xyz - viewMatrix[3].xyz);
+#endif`;
+C.aomap_fragment += `
+#ifdef USE_HFAO
+  {
+    vec3 hfN = inverseTransformDirection(normal, viewMatrix);
+    float hfFlat = smoothstep(.35, .65, abs(hfN.y));        // 1 for floors and ceilings, 0 for walls
+    vec2 hfD = normalize(hfN.xz + 1e-4) * (1. - hfFlat);
+    vec2 hfUV = (vHfW.xz + hfN.xz * .3 - uHF.xy) * uHF.zw;
+    if (hfUV.x > 0. && hfUV.x < 1. && hfUV.y > 0. && hfUV.y < 1.) {
+      vec2 hv = texture2D(tHF, hfUV).rg;
+      // a wall face: step out from it and keep the lowest sample, which is the ground at its foot
+      vec2 h2 = texture2D(tHF, hfUV + hfD * .9 * uHF.zw).rg, h3 = texture2D(tHF, hfUV + hfD * 1.8 * uHF.zw).rg;
+      if (h2.g < hv.g - .3) hv = h2; if (h3.g < hv.g - .3) hv = h3;
+      float above = vHfW.y - hv.y;
+      float vis = mix(1., hv.r, 1. - smoothstep(.2, 3.2, above));       // open-sky view, strongest at ground level
+      vis = mix(vis, .32, smoothstep(-.5, -1.8, above) * (1. - smoothstep(-14., -22., above)) * hfFlat);   // under an arch, a roof or the deck
+      vis = mix(vis, 1., (1. - hfFlat) * smoothstep(-.5, -1.5, above));   // a wall face whose samples all landed on top of something: leave it lit
+      float k = mix(1., vis * vis, uHFk);
+      reflectedLight.indirectDiffuse *= k;
+      reflectedLight.indirectSpecular *= mix(1., k, .8);
+      reflectedLight.directDiffuse *= mix(1., k, .3);   // a little on the sunlight too: grounds things where they meet
+    }
+  }
+#endif`;
+
+export function bakeHFAO(renderer, scene, { region = { x0: -48, x1: 48, z0: -152, z1: 30 }, texel = 0.3, exclude = [] } = {}) {
+  const W = Math.round((region.x1 - region.x0) / texel), H = Math.round((region.z1 - region.z0) / texel);
+  // 1. heights: render world y from directly above
+  const rt = new THREE.WebGLRenderTarget(W, H, { type: THREE.HalfFloatType, depthBuffer: true });
+  const cam = new THREE.OrthographicCamera(region.x0, region.x1, -region.z0, -region.z1, 0.1, 400);
+  cam.position.set(0, 200, 0); cam.up.set(0, 0, -1); cam.lookAt(0, 0, 0);
+  // looking down with up = -z: screen x = world x, screen y = -world z
+  const hm = new THREE.ShaderMaterial({
+    side: THREE.DoubleSide,
+    vertexShader: `varying float vY; void main() { vec4 p = vec4(position, 1.);
+      #ifdef USE_INSTANCING
+        p = instanceMatrix * p;
+      #endif
+      vec4 w = modelMatrix * p; vY = w.y; gl_Position = projectionMatrix * viewMatrix * w; }`,
+    fragmentShader: 'varying float vY; void main() { gl_FragColor = vec4(vY, 0., 0., 1.); }',
+  });
+  const hidden = [];
+  for (const r of exclude) if (r && r.visible) { r.visible = false; hidden.push(r); }
+  scene.traverse(o => {
+    if (!o.visible) return;
+    const m = o.material, skip = o.isPoints || o.isSprite || o.isSkinnedMesh || o.isLine ||
+      (o.isMesh && (!m || m.transparent || m.alphaTest > 0 || m.isShaderMaterial || o.userData.noHF || (o.geometry && o.geometry.type === 'SphereGeometry' && o.geometry.parameters?.radius > 100)));
+    if (skip && (o.isMesh || o.isPoints || o.isSprite || o.isLine)) { o.visible = false; hidden.push(o); }
+  });
+  const oldBg = scene.background, oldFog = scene.fog, oldOv = scene.overrideMaterial, oldTarget = renderer.getRenderTarget(), oldClear = renderer.getClearColor(new THREE.Color()), oldA = renderer.getClearAlpha();
+  scene.background = null; scene.fog = null; scene.overrideMaterial = hm;
+  renderer.setRenderTarget(rt); renderer.setClearColor(0x000000, 1); renderer.clear();
+  const sm = renderer.shadowMap.autoUpdate; renderer.shadowMap.autoUpdate = false;
+  renderer.render(scene, cam);
+  renderer.shadowMap.autoUpdate = sm;
+  const raw = new Uint16Array(W * H * 4); renderer.readRenderTargetPixels(rt, 0, 0, W, H, raw);
+  renderer.setRenderTarget(oldTarget); renderer.setClearColor(oldClear, oldA);
+  scene.background = oldBg; scene.fog = oldFog; scene.overrideMaterial = oldOv;
+  for (const o of hidden) o.visible = true;
+  rt.dispose(); hm.dispose();
+  // rows come back bottom-up: row 0 is screen bottom = the largest z
+  const h = new Float32Array(W * H);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) h[(H - 1 - y) * W + x] = THREE.DataUtils.fromHalfFloat(raw[(y * W + x) * 4]);
+  // now row index grows with z from region.z0
+
+  // 2. sky view from each spot: the highest horizon in 12 directions, out to 6 m
+  const vis = new Float32Array(W * H), R = [0.45, 1.0, 1.8, 3.0, 4.5, 6.2].map(r => r / texel), D = 12;
+  const dirs = Array.from({ length: D }, (_, i) => [Math.cos(i / D * 6.2832), Math.sin(i / D * 6.2832)]);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const h0 = h[y * W + x]; let sum = 0;
+    for (const [dx, dy] of dirs) {
+      let best = 0;
+      for (const r of R) {
+        const sx = Math.round(x + dx * r), sy = Math.round(y + dy * r);
+        if (sx < 0 || sy < 0 || sx >= W || sy >= H) break;
+        const t = (h[sy * W + sx] - h0) / (r * texel);
+        if (t > best) best = t;
+      }
+      sum += 1 - best / Math.sqrt(1 + best * best);   // 1 - sin(horizon angle)
+    }
+    vis[y * W + x] = sum / D;
+  }
+  // soften (two box passes) so it reads like light, not like a map
+  const tmp = new Float32Array(W * H);
+  for (let pass = 0; pass < 2; pass++) {
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { let s = 0, n = 0; for (let k = -2; k <= 2; k++) { const xx = x + k; if (xx >= 0 && xx < W) { s += vis[y * W + xx]; n++; } } tmp[y * W + x] = s / n; }
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { let s = 0, n = 0; for (let k = -2; k <= 2; k++) { const yy = y + k; if (yy >= 0 && yy < H) { s += tmp[yy * W + x]; n++; } } vis[y * W + x] = s / n; }
+  }
+  const data = new Uint16Array(W * H * 2);
+  for (let i = 0; i < W * H; i++) { const v = Math.pow(vis[i], 2.2); data[i * 2] = THREE.DataUtils.toHalfFloat(v); data[i * 2 + 1] = THREE.DataUtils.toHalfFloat(h[i]); }
+  const tex = new THREE.DataTexture(data, W, H, THREE.RGFormat, THREE.HalfFloatType);
+  tex.magFilter = tex.minFilter = THREE.LinearFilter; tex.needsUpdate = true;
+  HF.tHF.value = tex; HF.uHF.value.set(region.x0, region.z0, 1 / (region.x1 - region.x0), 1 / (region.z1 - region.z0));
+  HF.debug = { W, H, vis, h };
+  applyHFAO(scene);
+}
+
+// opt every lit material in the scene in (keeps each material's own shader tweaks and program cache key)
+export function applyHFAO(root) {
+  const done = new Set();
+  root.traverse(o => {
+    const ms = Array.isArray(o.material) ? o.material : [o.material];
+    for (const m of ms) {
+      if (!m || done.has(m) || !(m.isMeshStandardMaterial || m.isMeshLambertMaterial || m.isMeshPhongMaterial) || m.userData.hf) continue;
+      done.add(m); m.userData.hf = true;
+      const prev = m.onBeforeCompile, key = m.customProgramCacheKey();
+      m.onBeforeCompile = function (sh, r) { if (prev) prev.call(this, sh, r); Object.assign(sh.uniforms, HF); };
+      m.customProgramCacheKey = () => 'hf|' + key;
+      m.defines = { ...(m.defines || {}), USE_HFAO: '' };
+      m.needsUpdate = true;
+    }
+  });
+}

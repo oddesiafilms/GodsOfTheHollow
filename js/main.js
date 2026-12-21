@@ -9,6 +9,7 @@ import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { Input } from './input.js';
+import { bakeHFAO, applyHFAO } from './hfao.js';
 import { World, LAYOUT, loadTerrainData } from './world.js';
 import { loadKit } from './kit.js';
 import { loadScans } from './scan.js';
@@ -58,6 +59,11 @@ class Game {
     this.story = new Story(this);
     this.enemies = [];
     this.spawnEnemies();
+    // soft sky shadow in corners, at wall feet and under arches, baked from the finished level
+    try { const t0 = performance.now(); bakeHFAO(this.renderer, this.scene, { exclude: [this.player.root, ...this.enemies.map(e => e.root), this.story.npc?.root, this.story.rig?.root].filter(Boolean) }); this.hfaoMs = performance.now() - t0; }
+    catch (e) { console.warn('sky shadow bake failed', e); }
+    // cut-out leaves, grass and cloth get smooth edges from the multisampling
+    this.scene.traverse(o => { const m = o.material; if (m && m.alphaTest > 0) { m.alphaToCoverage = true; m.needsUpdate = true; } });
     this.camYaw = 0; this.camPitch = 0.28; this.camDist = 5.4; this.camLook = new THREE.Vector3(); this.zoomT = 0;
     this.lockTarget = null; this.lockHold = -1; this.timeScale = 1; this.hitstopT = 0; this.slowT = 0;
     this.mode = 'title'; this.bossActive = false; this.bossDefeated = false; this.hints = new Set();
@@ -93,7 +99,9 @@ class Game {
   }
 
   setupComposer() {
-    this.composer = new EffectComposer(this.renderer);
+    // multisampled: smooth edges on everything the effects chain draws
+    const rt = new THREE.WebGLRenderTarget(innerWidth, innerHeight, { type: THREE.HalfFloatType, samples: location.search.includes('nomsaa') ? 0 : 4 });
+    this.composer = new EffectComposer(this.renderer, rt);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
     // contact shadows: ground-truth ambient occlusion darkens wherever things meet (switchable in settings)
     this.gtao = new GTAOPass(this.scene, this.camera, innerWidth, innerHeight);
