@@ -26,7 +26,17 @@ const cyl = (r1, r2, h, s = 8) => new THREE.CylinderGeometry(r1, r2, h, s);
 function buildSword(kind, materials) {
   const w = new THREE.Group(); w.rotation.x = Math.PI / 2;   // blade along +Z when the arm hangs
   const steel = materials.steel, dark = materials.dark, trim = materials.trim;
-  if (kind === 'none') { w.userData.len = 0.3; }
+  const modeled = { sword: ['w_sword', 1.16, false], rusty: ['w_rusty', 0.84, true], greatsword: ['w_great', 2.05, true] }[kind];
+  if (modeled && CHAR[modeled[0]]) {   // Blender-made blades with scanned steel
+    const M2 = charMaterials({ armor: 0x8a8682, trim: kind === 'sword' ? 0xb08a48 : 0x6a5a40, under: 0x3a2618, cloth: 0x3a3028, rusty: modeled[2] });
+    addPart(w, modeled[0], M2);
+    const steel = modeled[2] ? M2.armor : new THREE.MeshStandardMaterial({ color: 0xcfcdca, metalness: 0.92, roughness: 0.26, envMapIntensity: 1.4 });
+    const guard = new THREE.MeshStandardMaterial({ color: 0x8a7a5a, metalness: 0.85, roughness: 0.4 });
+    w.children.forEach(m => { if (!modeled[2] && m.material === M2.trim) m.material = guard; });
+    w.children.forEach(m => { if (m.material === M2.armor || m.material === M2.dark) { m.material = steel; m.userData.isBlade = true; } });
+    w.userData.len = modeled[1];
+  }
+  else if (kind === 'none') { w.userData.len = 0.3; }
   else if (kind === 'sword') {
     mesh(cyl(0.022, 0.026, 0.2), dark, 0, 0.0, 0, w);              // grip
     mesh(new THREE.SphereGeometry(0.035, 8, 6), trim, 0, -0.11, 0, w); // pommel

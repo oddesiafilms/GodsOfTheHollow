@@ -270,17 +270,26 @@ export class World {
       if (i < seg) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
     }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setIndex(idx);
+    // molten rock: a real scanned dark rock forms the cooling crust; the light comes from the cracks between plates
+    const crustT = new THREE.TextureLoader().load('assets/tex/ph_iron_c.jpg'); crustT.wrapS = crustT.wrapT = THREE.RepeatWrapping; crustT.colorSpace = THREE.SRGBColorSpace;
+    const rockT = new THREE.TextureLoader().load('assets/tex/ph_cliff_c.jpg'); rockT.wrapS = rockT.wrapT = THREE.RepeatWrapping; rockT.colorSpace = THREE.SRGBColorSpace;
     this.emberMat = new THREE.ShaderMaterial({
-      uniforms: { t: { value: 0 } }, side: THREE.DoubleSide,
-      vertexShader: 'varying vec2 vU; void main(){ vU = uv; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }',
-      fragmentShader: `varying vec2 vU; uniform float t; ${NOISE_GLSL}
-        void main(){ vec2 p = vec2(vU.x*2. - t*.35, vU.y*3.);
-          float v = n(p*1.5)*.55 + n(p*4.+t*.2)*.3 + n(p*9.)*.15;
-          float crust = smoothstep(.45,.62,v);
-          float edge = smoothstep(0.,.25,vU.y)*smoothstep(1.,.75,vU.y);
-          vec3 hot = mix(vec3(1.,.62,.22), vec3(.95,.25,.04), v);
-          vec3 c = mix(hot*1.05, vec3(.12,.06,.04), crust);
-          c = mix(vec3(.15,.07,.04), c, edge);
+      uniforms: { t: { value: 0 }, tCrust: { value: rockT }, tRust: { value: crustT } }, side: THREE.DoubleSide,
+      vertexShader: 'varying vec2 vU; varying vec3 vW; void main(){ vU = uv; vec4 w = modelMatrix*vec4(position,1.); vW = w.xyz; gl_Position = projectionMatrix*viewMatrix*w; }',
+      fragmentShader: `varying vec2 vU; varying vec3 vW; uniform float t; uniform sampler2D tCrust, tRust; ${NOISE_GLSL}
+        void main(){
+          vec2 flow = vec2(-t * .18, 0.);
+          vec2 q = vW.xz * .07 + flow;
+          float plates = n(q * 1.3) * .6 + n(q * 3.1 + 7.) * .4;          // crust plates drifting downstream
+          float crack = 1. - smoothstep(.012, .05, abs(plates - .5)) ; crack = max(crack, (1. - smoothstep(.01, .035, abs(n(q * 7.3 + 3.) - .5))) * .6);       // bright seams between plates
+          vec3 rock = texture2D(tCrust, vW.xz * .045 + flow * .7).rgb;
+          float lum = dot(rock, vec3(.3,.59,.11));
+          vec3 crust = vec3(lum) * vec3(.5,.42,.38) * .6 + vec3(.06,.015,0.) * smoothstep(.2,.0,abs(plates-.5));
+          float edge = smoothstep(0.,.2,vU.y) * smoothstep(1.,.8,vU.y);
+          float heat = clamp(crack + smoothstep(.3, .12, lum) * .25 * n(q * 6. + t * .3), 0., 1.);
+          vec3 lava = mix(vec3(.9,.2,.02), vec3(1.,.72,.3), smoothstep(.5,1.,heat)) * (.95 + .25 * sin(t * 1.7 + vW.x * .2));
+          vec3 c = mix(crust, lava, heat * edge);
+          c = mix(crust * .6, c, edge);
           gl_FragColor = vec4(c, 1.); }`,
     });
     this.scene.add(new THREE.Mesh(g, this.emberMat));
@@ -522,24 +531,47 @@ export class World {
     }
     this.boulders(rk, false);
     placeScan(this.scene, 'namaqualand_cliff_01', this._cl[0], { shadow: false }); placeScan(this.scene, 'namaqualand_cliff_02', this._cl[1], { shadow: false });
-    // dry grass and weeds pushing up through the cracks
-    const gtex = (() => { const cv = document.createElement('canvas'); cv.width = 64; cv.height = 64; const g = cv.getContext('2d'); g.strokeStyle = '#6e6450'; g.lineWidth = 1.1;
-      for (let i = 0; i < 22; i++) { const x = 8 + Math.random() * 48; g.beginPath(); g.moveTo(32 + (x - 32) * 0.3, 64); g.quadraticCurveTo(x, 40, x + (Math.random() - 0.5) * 20, 8 + Math.random() * 20); g.stroke(); } return new THREE.CanvasTexture(cv); })();
-    const gm = new THREE.MeshStandardMaterial({ map: gtex, alphaTest: 0.4, side: THREE.DoubleSide, color: 0x7a7060, roughness: 1 });
-    const blade = new THREE.PlaneGeometry(0.55, 0.6); blade.translate(0, 0.3, 0);
-    const G = 260, gA = new THREE.InstancedMesh(blade, gm, G), gB = new THREE.InstancedMesh(blade, gm, G);
-    const M = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), p = new THREE.Vector3(), sc = new THREE.Vector3();
+    // dry grass: real scanned grass clumps (Poly Haven, CC0) on crossed cards that sway in the wind
+    const gtex = new THREE.TextureLoader().load('assets/tex/ph_drygrass.png'); gtex.colorSpace = THREE.SRGBColorSpace; gtex.anisotropy = 4;
+    const gm = new THREE.MeshStandardMaterial({ map: gtex, alphaTest: 0.45, side: THREE.DoubleSide, color: 0xa09484, roughness: 1 });
+    gm.onBeforeCompile = sh => {
+      sh.uniforms.uT = this.windT = { value: 0 };
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uT;').replace('#include <begin_vertex>', `#include <begin_vertex>
+        vec4 ip = vec4(0.); 
+        #ifdef USE_INSTANCING
+          ip = instanceMatrix[3];
+        #endif
+        float bend = uv.y * uv.y; float g = sin(uT * 1.3 + ip.x * .08 + ip.z * .05) * .5 + .5;   // gusts roll across the ground
+        transformed.x += bend * (sin(uT * 2.7 + ip.x + ip.z * 1.3) * .05 + g * .09);
+        transformed.z += bend * cos(uT * 2.1 + ip.z) * .04;`);
+    };
+    const R = [[210, 770, 490, 907], [600, 780, 830, 877], [30, 895, 190, 1007], [250, 905, 500, 1007], [590, 885, 815, 1012]];
+    const cards = R.map(([x0, y0, x1, y1]) => {
+      const h = 0.62, wd = h * (x1 - x0) / (y1 - y0), g = new THREE.PlaneGeometry(wd, h); g.translate(0, h / 2, 0);
+      const uv = g.attributes.uv;
+      for (let i = 0; i < uv.count; i++) uv.setXY(i, (uv.getX(i) ? x1 : x0) / 1024, 1 - (uv.getY(i) ? y0 : y1) / 1024);
+      return g;
+    });
+    const items = cards.map(() => []);
+    const G = 1100;
     for (let i = 0; i < G; i++) {
       let x, z; const u = r();
-      if (u < 0.45) { x = (r() < 0.5 ? -1 : 1) * (LAYOUT.deckHalfW - 0.6 - r() * 0.8); z = 6 - r() * 100; }
-      else if (u < 0.75) { x = (r() - 0.5) * 18; z = 9 + r() * 10; }
-      else { const a = r() * 6.28, d = 18 + r() * 9; x = Math.sin(a) * d; z = -120 + Math.cos(a) * d; }
-      const y = z > LAYOUT.deckEnd && z < LAYOUT.deckStart ? 0 : Math.max(0, heightAt(x, z));
-      const yaw = r() * 6, k = 0.6 + r() * 0.9;
-      e.set(0, yaw, 0); q.setFromEuler(e); M.compose(p.set(x, y, z), q, sc.set(k, k, k)); gA.setMatrixAt(i, M);
-      e.set(0, yaw + Math.PI / 2, 0); q.setFromEuler(e); M.compose(p, q, sc); gB.setMatrixAt(i, M);
+      if (u < 0.3) { x = (r() < 0.5 ? -1 : 1) * (LAYOUT.deckHalfW - 0.5 - r() * 0.9); z = 6 - r() * 100; }
+      else if (u < 0.6) { x = (r() - 0.5) * 40; z = 6 + r() * 16; }
+      else if (u < 0.8) { const a = r() * 6.28, d = 18 + r() * 12; x = Math.sin(a) * d; z = -120 + Math.cos(a) * d; }
+      else { x = (r() - 0.5) * 120; z = 8 + r() * 50; if (Math.abs(z - LAYOUT.riverZ(x)) < 5) continue; }
+      const y = z > LAYOUT.deckEnd && z < LAYOUT.deckStart && Math.abs(x) < LAYOUT.deckHalfW ? 0 : heightAt(x, z);
+      items[i % cards.length].push({ x, y: y - 0.03, z, yaw: r() * 6.28, k: 0.6 + r() * 1.0 });
     }
-    this.scene.add(gA); this.scene.add(gB);
+    const M = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), p = new THREE.Vector3(), sc = new THREE.Vector3();
+    cards.forEach((geo, c) => {
+      const list = items[c], A = new THREE.InstancedMesh(geo, gm, list.length), B = new THREE.InstancedMesh(geo, gm, list.length);
+      list.forEach((it, i) => {
+        e.set(0, it.yaw, 0); q.setFromEuler(e); M.compose(p.set(it.x, it.y, it.z), q, sc.set(it.k, it.k, it.k)); A.setMatrixAt(i, M);
+        e.set(0, it.yaw + Math.PI / 2, 0); q.setFromEuler(e); M.compose(p, q, sc); B.setMatrixAt(i, M);
+      });
+      A.receiveShadow = B.receiveShadow = true; this.scene.add(A); this.scene.add(B);
+    });
   }
 
   makeFlame(x, y, z, size = 0.5, lit = true) {
@@ -650,6 +682,7 @@ export class World {
   }
 
   update(dt, center) {
+    if (this.windT) this.windT.value += dt;
     this.time += dt; const t = this.time;
     const a = this.ash.geometry.attributes.position, A = a.array;
     for (let i = 0; i < A.length; i += 3) {
