@@ -2,7 +2,7 @@
 
 A dark-fantasy action RPG prototype. **Stage 1: the Causeway of Ash.**
 
-Play in the browser: https://oddesiafilms.github.io/godsofthehollow/
+Play in the browser: https://oddesiafilms.github.io/GodsOfTheHollow/
 
 ## What's in Stage 1
 - The Kingdom of Ash causeway: a ruined bridge over an abyss, ash and embers, two shrines
