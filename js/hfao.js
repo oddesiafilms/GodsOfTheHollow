@@ -14,6 +14,34 @@ C.common += `
   varying vec3 vHfW;
   uniform sampler2D tHF; uniform vec4 uHF; uniform float uHFk;
 #endif`;
+C.common += `
+#ifdef USE_HFGRIME
+  float hfHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+  float hfNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
+    return mix(mix(hfHash(i), hfHash(i + vec2(1, 0)), f.x), mix(hfHash(i + vec2(0, 1)), hfHash(i + vec2(1, 1)), f.x), f.y); }
+#endif`;
+// dirt and moss: gathers where the sky is blocked, at the foot of walls and in the corners of the paving
+C.alphamap_fragment += `
+#ifdef USE_HFGRIME
+  {
+    vec3 gN = inverseTransformDirection(normalize(vNormal), viewMatrix);
+    float gFlat = smoothstep(.35, .65, abs(gN.y));
+    vec2 gD = normalize(gN.xz + 1e-4) * (1. - gFlat);
+    vec2 gUV = (vHfW.xz + gN.xz * .3 - uHF.xy) * uHF.zw;
+    if (gUV.x > 0. && gUV.x < 1. && gUV.y > 0. && gUV.y < 1.) {
+      vec2 g1 = texture2D(tHF, gUV).rg, g2 = texture2D(tHF, gUV + gD * .9 * uHF.zw).rg;
+      if (g2.g < g1.g - .3) g1 = g2;
+      float above = vHfW.y - g1.g, occl = 1. - g1.r;
+      float nz = hfNoise(vHfW.xz * 1.7 + vHfW.y * .9) * .6 + hfNoise(vHfW.xz * 5.3 - vHfW.y * 2.1) * .4;
+      float low = (1. - smoothstep(0., mix(1.5, .5, gFlat), above)) * step(-.4, above);
+      float grime = clamp(occl * 3.4 - .12 + (nz - .5) * .8, 0., 1.) * low;
+      diffuseColor.rgb *= mix(1., .5, grime);
+      float mClump = hfNoise(vHfW.xz * .45 + 7.3) * .7 + nz * .3;                       // moss grows in clumps, not as a tint
+      float moss = smoothstep(.55, .8, occl * 1.9 + (mClump - .5) * 1.6) * low * smoothstep(.1, .7, gN.y + (1. - gFlat) * .6);
+      diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(.5, .68, .3) + vec3(.012, .02, .004), moss * .8);
+    }
+  }
+#endif`;
 C.project_vertex += `
 #ifdef USE_HFAO
   vHfW = transpose(mat3(viewMatrix)) * (mvPosition.xyz - viewMatrix[3].xyz);
@@ -111,21 +139,24 @@ export function bakeHFAO(renderer, scene, { region = { x0: -48, x1: 48, z0: -152
   tex.magFilter = tex.minFilter = THREE.LinearFilter; tex.needsUpdate = true;
   HF.tHF.value = tex; HF.uHF.value.set(region.x0, region.z0, 1 / (region.x1 - region.x0), 1 / (region.z1 - region.z0));
   HF.debug = { W, H, vis, h };
-  applyHFAO(scene);
+  applyHFAO(scene, exclude);
 }
 
-// opt every lit material in the scene in (keeps each material's own shader tweaks and program cache key)
-export function applyHFAO(root) {
+// opt every lit material in the scene in (keeps each material's own shader tweaks and program cache key);
+// world surfaces also get dirt and moss, characters (under the excluded roots) only the soft shade
+export function applyHFAO(root, exclude = []) {
+  const chars = new Set(); for (const r of exclude) r && r.traverse(o => chars.add(o));
   const done = new Set();
   root.traverse(o => {
     const ms = Array.isArray(o.material) ? o.material : [o.material];
     for (const m of ms) {
       if (!m || done.has(m) || !(m.isMeshStandardMaterial || m.isMeshLambertMaterial || m.isMeshPhongMaterial) || m.userData.hf) continue;
       done.add(m); m.userData.hf = true;
+      const grime = !chars.has(o) && !o.isSkinnedMesh && !m.transparent;
       const prev = m.onBeforeCompile, key = m.customProgramCacheKey();
       m.onBeforeCompile = function (sh, r) { if (prev) prev.call(this, sh, r); Object.assign(sh.uniforms, HF); };
-      m.customProgramCacheKey = () => 'hf|' + key;
-      m.defines = { ...(m.defines || {}), USE_HFAO: '' };
+      m.customProgramCacheKey = () => (grime ? 'hfg|' : 'hf|') + key;
+      m.defines = { ...(m.defines || {}), USE_HFAO: '', ...(grime ? { USE_HFGRIME: '' } : {}) };
       m.needsUpdate = true;
     }
   });

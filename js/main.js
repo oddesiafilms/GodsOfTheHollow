@@ -10,6 +10,9 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { Input } from './input.js';
 import { bakeHFAO, applyHFAO } from './hfao.js';
+// depth haze: clear air close by, thickening past ~20 m so the far city and hills fall back into the smoke
+THREE.ShaderChunk.fog_fragment = THREE.ShaderChunk.fog_fragment.replace('float fogFactor = 1.0 - exp( - fogDensity * fogDensity * vFogDepth * vFogDepth );',
+  'float fogD = max( vFogDepth - 20.0, 0.0 ); float fogFactor = 1.0 - exp( - fogDensity * fogDensity * fogD * fogD );');
 import { World, LAYOUT, loadTerrainData } from './world.js';
 import { loadKit } from './kit.js';
 import { loadScans } from './scan.js';
@@ -110,7 +113,7 @@ class Game {
     this.gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 12 });
     this.gtao.blendIntensity = 0.85;
     this.composer.addPass(this.gtao);
-    this.bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth / 2, innerHeight / 2), 0.4, 0.5, 0.9);
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth / 2, innerHeight / 2), 0.55, 0.55, 1.0);   // only things brighter than white bloom: fire, embers
     this.composer.addPass(this.bloom);
     this.composer.addPass(new OutputPass());
     // final colour grade, tuned against real photos (see setLook)
@@ -128,7 +131,7 @@ class Game {
           gl_FragColor = vec4(clamp(c, 0., 1.), 1.); }` });
     this.composer.addPass(this.grade);
     // the look, tuned against real overcast photos with clear air fixed (tools/tune.py)
-    this.setLook({"exposure": 1.1125, "contrast": 0.9025, "saturation": 0.87, "hemi": 1.55, "sun": 2.8, "bright": 0.0325, "env": 0.5125, "fogDensity": 0.0032, "haze": 0.35, "mist": 0.35, "shafts": 0.0, "fogL": 1.0, "skyExp": 1.05});
+    this.setLook({"exposure": 1.1125, "contrast": 0.9025, "saturation": 0.87, "hemi": 1.55, "sun": 2.8, "bright": 0.0325, "env": 0.5125, "fogDensity": 0.0056, "haze": 0.35, "mist": 0.35, "shafts": 0.0, "fogL": 1.0, "skyExp": 1.05});
   }
   applyAO() { if (this.gtao) this.gtao.enabled = !!this.ao && this.quality === 'high'; }
   applyQuality() {

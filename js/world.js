@@ -696,13 +696,25 @@ export class World {
   makeFlame(x, y, z, size = 0.5, lit = true) {
     const grp = new THREE.Group(); grp.position.set(x, y, z);
     const tex = this.flipTex('fire');
-    const core = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, color: 0xffffff }));
+    const core = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, color: new THREE.Color(1.8, 1.5, 1.25) }));
     const h = 3.0 * size; core.scale.set(h * 0.62, h, 1); core.center.set(0.5, 0.02); core.position.y = -0.02; grp.add(core);
     const outer = core;
+    // the glow the fire throws into the smoky air around it
+    const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.haloTex(), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, color: 0xff6a24, opacity: 0.5 }));
+    halo.scale.setScalar(5.5 * size + 1.2); halo.position.y = 0.55 * size; grp.add(halo);
     const light = new THREE.PointLight(0xff8a3a, lit ? 6 * size : 0, 10 * size + 4, 1.6); light.position.y = 0.6 * size; grp.add(light);
     grp.visible = lit; this.scene.add(grp);
-    const f = { grp, core, outer, light, size, lit, base: 6 * size, tex, ph: Math.random() * 32 };
+    const f = { grp, core, outer, halo, light, size, lit, base: 6 * size, tex, ph: Math.random() * 32 };
     this.flames.push(f); return f;
+  }
+  haloTex() {
+    if (!this._halo) {
+      const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
+      const gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+      gr.addColorStop(0, 'rgba(255,255,255,0.9)'); gr.addColorStop(0.25, 'rgba(255,255,255,0.35)'); gr.addColorStop(0.6, 'rgba(255,255,255,0.08)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = gr; g.fillRect(0, 0, 128, 128); this._halo = new THREE.CanvasTexture(c);
+    }
+    return this._halo;
   }
   setFlame(f, on) { f.lit = on; f.grp.visible = on; f.light.intensity = on ? f.base : 0; }
 
@@ -879,7 +891,7 @@ export class World {
     for (const s of this.smokeSprites) this.setFrame(s.tex, t * s.sp2 + s.ph);
     for (const f of this.flames) if (f.lit) {
       const fl = 0.85 + Math.sin(t * 13 + f.grp.position.x) * 0.08 + Math.sin(t * 23 + f.grp.position.z) * 0.07;
-      this.setFrame(f.tex, t * 18 + f.ph); f.light.intensity = f.base * fl;
+      this.setFrame(f.tex, t * 18 + f.ph); f.light.intensity = f.base * fl; f.halo.material.opacity = 0.42 * fl + 0.08;
     }
     for (const c of this.crows) {
       const ang = c.ph + t * c.sp * c.dir;
