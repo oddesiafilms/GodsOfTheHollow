@@ -222,7 +222,7 @@ export class World {
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWP;')
         .replace('#include <fog_vertex>', '#include <fog_vertex>\nvWP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-        varying vec3 vWP; uniform sampler2D tMask, tTN, tRock, tSoil, tGravel, tRockN; uniform float uSize, uCZ;
+        varying vec3 vWP; uniform sampler2D tMask, tTN, tRock, tSoil, tGravel, tRockN; uniform float uSize, uCZ; float vPud = 0.;
         vec3 tri(sampler2D t, vec3 p, vec3 n, float s){ vec3 b = pow(abs(n), vec3(4.)); b /= (b.x+b.y+b.z);
           return texture2D(t, p.zy/s).rgb*b.x + texture2D(t, p.xz/s).rgb*b.y + texture2D(t, p.xy/s).rgb*b.z; }`)
         .replace('#include <map_fragment>', `
@@ -244,7 +244,17 @@ export class World {
           float ez = abs(vWP.z - (-44. + sin(vWP.x/37.)*14.));
           col += vec3(.9,.28,.05) * (1.-smoothstep(5.,20.,ez)) * deep * .35;
           col = mix(vec3(dot(col, vec3(.299,.587,.114))), col, .7);
-          col *= mix(1., mk.a, .8) * .78;
+          col *= mix(1., mk.a, .8) * .64;
+          // wet earth along the river: darker, mossy, glossy
+          float dR = abs(vWP.z - (27. + sin(vWP.x / 23.) * 3.));
+          float wet = (1. - smoothstep(4.5, 9., dR)) * step(-4., vWP.y);
+          col = mix(col, col * vec3(.42, .46, .36), wet * .85);
+          // rain puddles on flat open ground
+          float pz = texture2D(tSoil, vWP.xz / 23.).g * .6 + texture2D(tGravel, vWP.xz / 9.).g * .4;
+          float puddle = smoothstep(.43, .46, pz) * smoothstep(.96, .995, wn.y) * step(-2., vWP.y) * (1. - wet);
+          vPud = max(wet * .25, puddle);
+          col *= mix(1., .45, smoothstep(-1.1, -1.8, vWP.y));   // the riverbed under the water
+          col = mix(col, col * .32, puddle * .9);
           diffuseColor.rgb *= col;`)
         .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
           { vec2 tuv2 = vec2((vWP.x + uSize*.5)/uSize, (vWP.z - uCZ + uSize*.5)/uSize);
@@ -253,7 +263,8 @@ export class World {
             vec3 nX = texture2D(tRockN, vWP.zy/14.).xyz*2.-1., nY = texture2D(tRockN, vWP.xz/14.).xyz*2.-1., nZ = texture2D(tRockN, vWP.xy/14.).xyz*2.-1.;
             vec3 d = vec3(0., nX.y, nX.x)*b.x + vec3(nY.x, 0., nY.y)*b.y + vec3(nZ.x, nZ.y, 0.)*b.z;
             wn2 = normalize(wn2 + d * .9 * max(smoothstep(.2,.7,texture2D(tMask, tuv2).r), smoothstep(.8,.5,wn2.y)));
-            normal = normalize((viewMatrix * vec4(wn2, 0.)).xyz); }`);
+            normal = normalize((viewMatrix * vec4(normalize(mix(wn2, vec3(0.,1.,0.), vPud)), 0.)).xyz); }`)
+        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n          roughnessFactor = mix(roughnessFactor, .18, vPud);');
     };
     this.terrain = new THREE.Mesh(g, m); this.terrain.receiveShadow = true; this.scene.add(this.terrain);
   }
@@ -296,11 +307,48 @@ export class World {
   }
 
   buildFerryRiver() {
-    const g = new THREE.PlaneGeometry(700, 16, 140, 1); g.rotateX(-Math.PI / 2);
+    // flowing water: see-through and brown over the shallows, dark olive where it's deep, mirroring the overcast sky,
+    // with two layers of ripples drifting downstream and a little foam where it meets the banks
+    const g = new THREE.PlaneGeometry(700, 20, 280, 8); g.rotateX(-Math.PI / 2);
     const p = g.attributes.position;
     for (let i = 0; i < p.count; i++) { const x = p.getX(i); p.setZ(i, p.getZ(i) + LAYOUT.riverZ(x)); p.setY(i, -1.15); }
-    this.waterMat = new THREE.MeshStandardMaterial({ color: 0x0b0a09, roughness: 0.62, metalness: 0, transparent: true, opacity: 0.97, envMapIntensity: 0.04 });
-    const w = new THREE.Mesh(g, this.waterMat); w.receiveShadow = true; this.scene.add(w);
+    const nT = new THREE.TextureLoader().load('assets/tex/water_n.jpg'); nT.wrapS = nT.wrapT = THREE.RepeatWrapping; nT.colorSpace = THREE.NoColorSpace;
+    const m = this.waterMat = new THREE.MeshStandardMaterial({ color: 0x1f241c, roughness: 0.16, metalness: 0, transparent: true, envMapIntensity: 0.22 });
+    const U = this.waterU = { uT: { value: 0 }, tWN: { value: nT } };
+    m.onBeforeCompile = sh => {
+      Object.assign(sh.uniforms, U);
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWW;').replace('#include <fog_vertex>', '#include <fog_vertex>\nvWW = (modelMatrix * vec4(transformed, 1.)).xyz;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+          varying vec3 vWW; uniform float uT; uniform sampler2D tWN;
+          float rz(float x){ return 27. + sin(x / 23.) * 3.; }`)
+        .replace('#include <color_fragment>', `#include <color_fragment>
+          float dB = abs(vWW.z - rz(vWW.x));
+          float deep = 1. - smoothstep(3.5, 7.2, dB);                       // 1 mid-channel, 0 at the banks
+          vec3 shallowC = vec3(.16, .14, .1), deepC = vec3(.035, .045, .03);
+          diffuseColor.rgb = mix(shallowC, deepC, deep);
+          diffuseColor.a = mix(.62, .97, deep) * (1. - smoothstep(7.2, 8.8, dB));`)
+        .replace('#include <normal_fragment_maps>', `
+          vec2 fw = vWW.xz * vec2(.09, .12);
+          vec3 n1 = texture2D(tWN, fw + vec2(uT * .09, 0.)).xyz * 2. - 1.;
+          vec3 n2 = texture2D(tWN, fw * 2.3 + vec2(uT * .16, uT * .02)).xyz * 2. - 1.;
+          vec3 wn = normalize(vec3((n1.xy + n2.xy * .6) * .16, 1.));
+          normal = normalize((viewMatrix * vec4(wn.x, wn.z, wn.y, 0.)).xyz);`)
+        .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+          float foam = smoothstep(5.6, 6.3, dB) * (1. - smoothstep(6.3, 7.2, dB)) * smoothstep(.55, .8, texture2D(tWN, vWW.xz * .25 + vec2(uT * .2, 0.)).x);
+          totalEmissiveRadiance += vec3(.55, .52, .48) * foam * .35;`);
+    };
+    const water = new THREE.Mesh(g, m); water.renderOrder = 1; this.scene.add(water);
+    // stones in the current and along the banks
+    const r = rand(404), inRiver = [[], [], []], banks = [[], []];
+    for (let i = 0; i < 90; i++) {
+      const x = (r() - 0.5) * 140, side = r() < 0.5 ? -1 : 1, off = r() < 0.35 ? (r() - 0.5) * 6 : side * (5 + r() * 3);
+      const z = LAYOUT.riverZ(x) + off, y = heightAt(x, z);
+      if (Math.abs(x - 3.4) < 3 && z < 29) continue;   // keep the jetty clear
+      if (Math.abs(off) < 4) inRiver[i % 3].push({ x, y: Math.max(y, -2.4) - 0.1, z, s: 0.25 + r() * 0.5, ry: r() * 6.28, rx: (r() - 0.5) * 0.4 });
+      else banks[i % 2].push({ x, y: y - 0.05, z, s: 2 + r() * 4, ry: r() * 6.28, rx: (r() - 0.5) * 0.5, rz: (r() - 0.5) * 0.5 });
+    }
+    this.boulders(inRiver, true);
+    placeScan(this.scene, 'rock_07', banks[0], { shadow: true }); placeScan(this.scene, 'rock_09', banks[1].map(b => ({ ...b, s: b.s * 1.6 })), { shadow: true });
   }
 
   addBox(w, h, d, x, y, z, material = this.stone, ry = 0) {
@@ -531,6 +579,23 @@ export class World {
     }
     this.boulders(rk, false);
     placeScan(this.scene, 'namaqualand_cliff_01', this._cl[0], { shadow: false }); placeScan(this.scene, 'namaqualand_cliff_02', this._cl[1], { shadow: false });
+    // overgrowth: ferns and roots taking back the riverbanks, the village and the cracks in the bridge
+    const ferns = [], roots = [], rootsS = [];
+    for (let i = 0; i < 170; i++) {
+      const x = (r() - 0.5) * 150, z = LAYOUT.riverZ(x) + (r() < 0.5 ? -1 : 1) * (6.5 + r() * 5);
+      if (Math.abs(x - 3.4) < 3 && z < 30) continue;
+      ferns.push({ x, y: heightAt(x, z) - 0.05, z, s: 0.9 + r() * 0.9, ry: r() * 6.28 });
+    }
+    for (let i = 0; i < 40; i++) {   // through the cracks along the parapets and at the feet of the pillars
+      const side = r() < 0.5 ? -1 : 1, x = side * (LAYOUT.deckHalfW - 0.55 - r() * 0.5), z = 4 - r() * 100;
+      ferns.push({ x, y: 0, z, s: 0.4 + r() * 0.35, ry: r() * 6.28 });
+    }
+    for (let i = 0; i < 60; i++) {
+      const x = (r() - 0.5) * 220, z = 12 + r() * 60;
+      if (Math.abs(z - LAYOUT.riverZ(x)) < 7 || (Math.abs(x) < 12 && z < 22)) continue;
+      (i % 2 ? roots : rootsS).push({ x, y: heightAt(x, z) - 0.1, z, s: 0.8 + r() * 0.8, ry: r() * 6.28 });
+    }
+    placeScan(this.scene, 'fern_02', ferns, { shadow: false }); placeScan(this.scene, 'pine_roots', roots, { shadow: false }); placeScan(this.scene, 'single_root', rootsS, { shadow: false });
     // dry grass: real scanned grass clumps (Poly Haven, CC0) on crossed cards that sway in the wind
     const gtex = new THREE.TextureLoader().load('assets/tex/ph_drygrass.png'); gtex.colorSpace = THREE.SRGBColorSpace; gtex.anisotropy = 4;
     const gm = new THREE.MeshStandardMaterial({ map: gtex, alphaTest: 0.45, side: THREE.DoubleSide, color: 0xa09484, roughness: 1 });
@@ -640,6 +705,16 @@ export class World {
     const eg = new THREE.BufferGeometry(); eg.setAttribute('position', new THREE.BufferAttribute(ep, 3));
     this.embers = new THREE.Points(eg, new THREE.PointsMaterial({ map: dot(), color: 0xff8a3a, size: 0.16, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false }));
     this.embers.frustumCulled = false; this.scene.add(this.embers);
+    // dead leaves and ash flakes tumbling low over the ground in the gusts
+    const LN = 160, lp = new Float32Array(LN * 3);
+    for (let i = 0; i < LN; i++) { lp[i * 3] = (Math.random() - 0.5) * 40; lp[i * 3 + 1] = Math.random() * 2.5; lp[i * 3 + 2] = (Math.random() - 0.5) * 40; }
+    const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.BufferAttribute(lp, 3));
+    this.leaves = new THREE.Points(lg, new THREE.PointsMaterial({ map: dot(), color: 0x5a4632, size: 0.07, transparent: true, opacity: 0.9, depthWrite: false }));
+    this.leaves.frustumCulled = false; this.scene.add(this.leaves);
+    // moths circling the lights
+    const MN = 90, mp = new Float32Array(MN * 3);
+    this.moths = new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(mp, 3)), new THREE.PointsMaterial({ map: dot(), color: 0xffe0b0, size: 0.035, transparent: true, depthWrite: false }));
+    this.moths.frustumCulled = false; this.scene.add(this.moths); this._mothSeed = Array.from({ length: MN }, () => [Math.random() * 6.28, 0.3 + Math.random() * 0.6, Math.random() * 6.28, 1 + Math.random() * 2]);
   }
 
   // smoke rising from the burning city
@@ -683,6 +758,31 @@ export class World {
 
   update(dt, center) {
     if (this.windT) this.windT.value += dt;
+    if (this.waterU) this.waterU.uT.value += dt;
+    if (this.leaves && center) {   // leaves skitter downwind, swept up in each gust
+      const a = this.leaves.geometry.attributes.position, T = this.windT ? this.windT.value : 0;
+      for (let i = 0; i < a.count; i++) {
+        let x = a.getX(i), y = a.getY(i), z = a.getZ(i);
+        const gust = Math.max(0, Math.sin(T * 1.3 + x * .08 + z * .05)) ;
+        x += dt * (0.6 + gust * 3.2); z += dt * Math.sin(T * 2 + i) * 0.6; y += dt * (Math.sin(T * 3 + i * 1.7) * 0.8 + gust * 0.6 - 0.35);
+        const gy = Math.max(0, center.y || 0);
+        if (y < gy + 0.03) y = gy + 0.03;
+        if (x - center.x > 20 || y > gy + 4) { x = center.x - 20; y = gy + Math.random() * 1.5; z = center.z + (Math.random() - 0.5) * 40; }
+        if (Math.abs(z - center.z) > 22) z = center.z + (Math.random() - 0.5) * 40;
+        a.setXYZ(i, x, y, z);
+      }
+      a.needsUpdate = true;
+    }
+    if (this.moths && this.flames.length) {
+      const a = this.moths.geometry.attributes.position, T = this.windT ? this.windT.value : 0;
+      const lit = this.flames.filter(f => f.lit && f.grp.visible);
+      for (let i = 0; i < a.count; i++) {
+        const f = lit[i % Math.max(1, lit.length)]; if (!f) break;
+        const [ph, rad, ph2, sp] = this._mothSeed[i], p = f.grp.position;
+        a.setXYZ(i, p.x + Math.cos(T * sp + ph) * rad, p.y + 0.5 + Math.sin(T * sp * 1.3 + ph2) * 0.35, p.z + Math.sin(T * sp + ph) * rad);
+      }
+      a.needsUpdate = true;
+    }
     this.time += dt; const t = this.time;
     const a = this.ash.geometry.attributes.position, A = a.array;
     for (let i = 0; i < A.length; i += 3) {

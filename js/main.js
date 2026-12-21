@@ -20,7 +20,8 @@ import { Tokens, DIFFICULTY, yawTo, flatDist, angleDiff } from './combat.js';
 import { HUD } from './hud.js';
 import { CLIPS } from './anims.js';
 import { LINES } from './story.js';
-import { initAudio, sfx, setTension } from './audio.js';
+import { initAudio, sfx, setTension, setRiver, setWind } from './audio.js';
+import { LAYOUT as _L } from './world.js';
 import { UI, store } from './ui.js';
 import { Story, setObjective } from './story.js';
 
@@ -315,6 +316,8 @@ class Game {
     for (const e of this.enemies) e.update(sim);
     this.updateTriggers(dt, inp);
     this.world.update(sim, this.player.pos);
+    { const p = this.player.pos, d = Math.abs(p.z - _L.riverZ(p.x)); setRiver(Math.max(0, 1 - Math.max(0, d - 3) / 18));
+      const T = this.world.windT ? this.world.windT.value : 0; setWind(Math.max(0, Math.sin(T * 1.3 + p.x * .08 + p.z * .05))); }
     this.world.followShadow(this.player.pos);
     this.fx.update(sim);
     this.updateCamera(dt, inp);

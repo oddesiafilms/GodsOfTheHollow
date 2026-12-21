@@ -94,7 +94,23 @@ function startAmbience() {
   const drone = ctx.createOscillator(); drone.type = 'sine'; drone.frequency.value = 55;
   const dg = ctx.createGain(); dg.gain.value = 0.03;
   drone.connect(dg); dg.connect(master); drone.start();
-  ambience = { g, dg };
+  // running water: two filtered noise layers, loud only near the river (see setRiver)
+  const rs = ctx.createBufferSource(); rs.buffer = noiseBuf; rs.loop = true; rs.playbackRate.value = 0.7;
+  const rf = ctx.createBiquadFilter(); rf.type = 'bandpass'; rf.frequency.value = 900; rf.Q.value = 0.5;
+  const rf2 = ctx.createBiquadFilter(); rf2.type = 'highshelf'; rf2.frequency.value = 3000; rf2.gain.value = -12;
+  const rg = ctx.createGain(); rg.gain.value = 0;
+  const bl = ctx.createOscillator(); bl.frequency.value = 0.7; const blg = ctx.createGain(); blg.gain.value = 260; bl.connect(blg); blg.connect(rf.frequency); bl.start();   // babble
+  rs.connect(rf); rf.connect(rf2); rf2.connect(rg); rg.connect(master); rs.start();
+  ambience = { g, dg, rg, f };
+}
+
+export function setRiver(near) {   // 0 far .. 1 standing on the bank
+  if (!ambience || !ctx) return;
+  ambience.rg.gain.setTargetAtTime(near * 0.22, ctx.currentTime, 0.4);
+}
+export function setWind(gust) {   // swell the wind with the gusts that bend the grass
+  if (!ambience || !ctx) return;
+  ambience.g.gain.setTargetAtTime(0.04 + gust * 0.07, ctx.currentTime, 0.6);
 }
 
 export function setTension(level) {   // 0 calm .. 1 boss
