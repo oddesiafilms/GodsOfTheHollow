@@ -10,20 +10,24 @@ const $ = id => document.getElementById(id);
 
 export const LINES = {
   opening: [
-    'Easy. Don\'t try to stand too fast. You\'ve been asleep longer than the ash has been falling.',
-    'I\'m Wenna. I ferry what\'s left of the living across this river, and lately a few of the dead. You\'re one of the stranger ones.',
-    'Look past the bridge. That burned city on the hill was the heart of the Kingdom of Ash.',
-    'When the First Flame went out, everything went wrong. Kings became monsters. The gods stopped answering. The dead started walking back.',
-    'Seven Crown Shards broke loose when it happened, one for each kingdom. Return them to the Ashen Throne, they say, and the Flame comes back.',
-    'The first shard is in that city. To reach it you cross the causeway, and the dead still guard it. Its captain most of all.',
-    'Rest at the shrine flames when you find them. They\'ll remember you, even if you don\'t remember yourself. Now go.',
+    'Easy. Don\'t stand too fast. You\'ve been asleep a long time. Longer than this ash has been falling.',
+    'My name is Wenna. I run the ferry here. These days most of my passengers are dead, so you\'re a nice change.',
+    'See that burned city across the gorge? That was the capital of the Kingdom of Ash. Everything you can see was once one empire.',
+    'Then the First Flame went out. Nobody agrees why. The gods went silent, the kings turned into monsters, and the dead started getting back up.',
+    'When it happened, the crown of the Ashen Throne shattered into seven Crown Shards, one for each kingdom. Return them to the Throne, the old stories say, and the Flame comes back.',
+    'The first shard is somewhere in that city. The only way in is the causeway, and dead soldiers still guard it. Their captain most of all.',
+    'There\'s something in you. A spark. I can see it glowing under your armour. Maybe that\'s why you woke up. Maybe that\'s why you\'re the one who can do this.',
+    'Rest at the shrine flames along the way. If you fall, they\'ll bring you back. Now go. Cross the bridge.',
   ],
   again: [
-    ['The causeway is the only way in. Mind the captain at the far end. He was stubborn even when he was alive.'],
-    ['If you fall, the shrine will bring you back. I can\'t promise the same for me.'],
+    ['The causeway is the only way into the city. Mind the captain at the far end. He was stubborn even when he was alive.'],
+    ['If you fall, the shrine brings you back. It brings them back too, so don\'t expect an empty bridge.'],
     ['Seven shards. Seven kingdoms. One of you. I\'ve seen worse odds. Not many.'],
   ],
-  afterBoss: ['So the Warden finally rests. I could hear him from here, every night, for three hundred years.', 'The gate is open now. The first shard is waiting somewhere in that city. Go on.'],
+  afterBoss: [
+    'So the captain finally rests. I used to hear him from here, every night, for three hundred years.',
+    'The gate is open now. The first shard is waiting somewhere in that city. Go on.',
+  ],
 };
 
 export class Story {

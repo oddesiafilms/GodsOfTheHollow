@@ -6,7 +6,8 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { Input } from './input.js';
-import { World, LAYOUT } from './world.js';
+import { World, LAYOUT, loadTerrainData } from './world.js';
+import { loadKit } from './kit.js';
 import { FX } from './fx.js';
 import { Player } from './player.js';
 import { Footman, Hound, Warden } from './enemies.js';
@@ -198,7 +199,7 @@ class Game {
       this.world.setFogGate(false); setTension(0.2);
       this.hud.say([
         { who: 'WENNA GRAFT', text: 'Three hundred years at his post, and no one ever told him to stand down.', dur: 4 },
-        { who: 'WENNA GRAFT', text: 'Did you see how he stood? Back to the Throne. As if what he guarded against was behind him.', dur: 5 },
+        { who: 'WENNA GRAFT', text: 'Did you notice? He faced the bridge, with his back to the city. Like he wasn\'t keeping enemies out. Like he was keeping something in.', dur: 6 },
         { text: 'End of the Stage 1 prototype. Keep exploring, or restart from the pause menu.', dur: 6 },
       ]);
     }, 1600);
@@ -370,6 +371,7 @@ class Game {
     this.camera.lookAt(0, 1.5, -14);
   }
   updateCamera(dt, inp) {
+    if (this.debugCam) { this.camera.position.copy(this.debugCam.p); this.camera.lookAt(this.debugCam.t); return; }
     const p = this.player, t = this.lockTarget;
     if (this.story.active) { this.story.camera(this.camera, this.camLook, dt); return; }
     const intro = this.introT > 0; if (intro) { this.introT -= dt; if (this.introT <= 0) this.endBossIntro(); }
@@ -413,8 +415,8 @@ class Game {
   render() { if (this.quality === 'high') this.composer.render(); else this.renderer.render(this.scene, this.camera); }
 }
 
-try { new Game(); }
+Promise.all([loadTerrainData(), loadKit()]).then(() => { try { new Game(); }
 catch (e) {
   document.getElementById('loading').textContent = 'Could not start: ' + e.message;
   console.error(e);
-}
+} });
