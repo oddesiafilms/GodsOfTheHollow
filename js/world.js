@@ -46,7 +46,13 @@ export function heightAt(x, z) {
   const fx = Math.max(0, Math.min(n - 1.001, ((x + size / 2) / size) * n - 0.5));
   const fz = Math.max(0, Math.min(n - 1.001, ((z - cz + size / 2) / size) * n - 0.5));
   const ix = Math.floor(fx), iz = Math.floor(fz), tx = fx - ix, tz = fz - iz, i = iz * n + ix;
-  return (h[i] * (1 - tx) + h[i + 1] * tx) * (1 - tz) + (h[i + n] * (1 - tx) + h[i + n + 1] * tx) * tz;
+  const y = (h[i] * (1 - tx) + h[i + 1] * tx) * (1 - tz) + (h[i + n] * (1 - tx) + h[i + n + 1] * tx) * tz;
+  // the walkable landing and the gate courtyard sit exactly at deck level, blending out into the baked ground
+  const Lw = LAYOUT.landing, P = LAYOUT.plaza;
+  const kl = smooth(Lw.halfW + 6, Lw.halfW, Math.abs(x)) * smooth(Lw.zMax + 6, Lw.zMax, z) * smooth(LAYOUT.gorge.near - 3, LAYOUT.gorge.near + 1, z);
+  const kp = smooth(P.r + 8, P.r + 1, Math.hypot(x - P.x, z - P.z));
+  const k = Math.max(kl, kp);
+  return y * (1 - k) + Math.max(-0.05, Math.min(y, 0.0)) * k;
 }
 function proceduralHeight(x, z) {
   const G = LAYOUT.gorge;
