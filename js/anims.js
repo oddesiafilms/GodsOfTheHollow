@@ -107,19 +107,19 @@ export function humanoidLoco(phase, speed01, stance = P.ready, strafe = null, t 
   const sw = Math.sin(phase), cw = Math.cos(phase);
   let fwd = 1, side = 0;
   if (strafe) { fwd = strafe.z; side = strafe.x; }
-  const amp = 0.55 * s, kn = 0.9 * s;
+  const amp = 0.68 * s, kn = 1.0 * s;
   const pose = { ...stance };
   pose.rHip = [-sw * amp * fwd, 0, -sw * 0.25 * side * s];
   pose.lHip = [sw * amp * fwd, 0, sw * 0.25 * side * s];
-  pose.rKnee = [Math.max(0, -cw) * kn + 0.05, 0, 0];
-  pose.lKnee = [Math.max(0, cw) * kn + 0.05, 0, 0];
+  pose.rKnee = [Math.max(0, cw) * kn + 0.08 * s + 0.05, 0, 0];
+  pose.lKnee = [Math.max(0, -cw) * kn + 0.08 * s + 0.05, 0, 0];
   const breathe = Math.sin(t * 1.8) * 0.02 * (1 - s);
   pose.chest = [(stance.chest?.[0] || 0) + 0.12 * s + breathe, (stance.chest?.[1] || 0) + sw * 0.12 * s, 0];
   pose.hips = [0.05 * s, -sw * 0.1 * s, 0];
   if (stance === P.relaxed || s > 0.7) {      // arms swing when running
     pose.lSh = [(stance.lSh?.[0] || 0) + sw * 0.5 * s, 0, stance.lSh?.[2] || 0];
   }
-  pose.lift = [0, -Math.abs(cw) * 0.05 * s - 0.02 * (1 - s) + breathe * 0.5, 0];
+  pose.lift = [0, -Math.abs(cw) * 0.03 * s - 0.03 * s - 0.02 * (1 - s) + breathe * 0.5, 0];
   return pose;
 }
 

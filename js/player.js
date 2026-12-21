@@ -117,7 +117,7 @@ export class Player {
     if (this.state !== 'flip' || this.flipKind !== 'vault') g.world.clamp(this.pos, this.radius);
     else g.world.clamp(this.pos, 0.1);
     if (!this.airborne && this.state !== 'flip') for (const e of g.enemies) if (e.alive && e.solid && (e.y || 0) < 1) {
-      const dx = this.pos.x - e.pos.x, dz = this.pos.z - e.pos.z, d = Math.hypot(dx, dz), m = this.radius + e.radius;
+      const ep = e.near(this.pos), dx = this.pos.x - ep.x, dz = this.pos.z - ep.z, d = Math.hypot(dx, dz), m = this.radius + e.radius;
       if (d < m && d > 0.001) { const push = (m - d); this.pos.x += dx / d * push * 0.7; this.pos.z += dz / d * push * 0.7; e.pos.x -= dx / d * push * 0.3; e.pos.z -= dz / d * push * 0.3; }
     }
     this.root.position.set(this.pos.x, this.y, this.pos.z); this.root.rotation.y = this.yaw;
@@ -171,7 +171,7 @@ export class Player {
       if (sp > 0.1) strafeDir = { z: (this.vel.x * fx + this.vel.z * fz) / sp, x: (this.vel.x * fz - this.vel.z * fx) / sp };
     } else if (face && sp > 0.3) this.yaw = turnToward(this.yaw, Math.atan2(this.vel.x, this.vel.z), dt * 13);
     const s01 = Math.min(1, sp / RUN);
-    this.phase += dt * (3.5 + sp * 1.55);
+    this.phase += dt * (3.2 + sp * 0.95);
     if (sp > 1 && Math.floor(this.phase / Math.PI) !== this.lastStepPhase) { this.lastStepPhase = Math.floor(this.phase / Math.PI); sfx.step(); }
     const stance = this.state === 'guard' ? P.block : P.ready;
     this.locoPose = humanoidLoco(this.phase, s01, stance, strafeDir, this.time);
@@ -334,7 +334,7 @@ export class Player {
   slamImpact() {
     const g = this.game, a = this.atk;
     sfx.slam(); g.fx.ring(this.pos, a.slam + 1, 0.45, 0xffa040); g.fx.ashBurst(this.pos.clone().setY(0.2), 50, undefined, 5); g.fx.addShake(0.7); g.hitstop(0.08);
-    for (const e of g.enemies) if (e.alive && e.hittable && flatDist(e.pos, this.pos) < a.slam + e.radius && (e.y || 0) < 3.5) {
+    for (const e of g.enemies) if (e.alive && e.hittable && flatDist(e.near(this.pos), this.pos) < a.slam + e.radius && (e.y || 0) < 3.5) {
       const dir = new THREE.Vector3(e.pos.x - this.pos.x, 0, e.pos.z - this.pos.z).normalize();
       const res = e.receive({ from: this, dmg: a.dmg, post: a.post, dir, weight: 2.4, heavy: true, knock: 3, slamDown: true, unblockable: true });
       if (res === 'broken') g.onPostureBreak(e);
@@ -355,7 +355,7 @@ export class Player {
     for (const e of g.enemies) {
       if (!e.alive || this.hitSet.has(e) || !e.hittable) continue;
       if (Math.abs((e.y || 0) - this.y) > (a.air ? 2.2 : 1.6)) continue;
-      if (!inArc(this.pos, this.yaw, e.pos, a.range * (e.reachBonus || 1), a.arc, e.radius)) continue;
+      if (!inArc(this.pos, this.yaw, e.near(this.pos), a.range * (e.reachBonus || 1), a.arc, e.radius)) continue;
       this.hitSet.add(e);
       const dir = new THREE.Vector3(e.pos.x - this.pos.x, 0, e.pos.z - this.pos.z).normalize();
       const back = !facingAttacker(e, this.pos);
@@ -505,7 +505,9 @@ export class Player {
     if (!this.emberDone && this.t > 0.16) {
       this.emberDone = true;
       const t = this.emberTarget;
-      if (t && t.alive) {   // reappear behind the target, facing its back
+      const spot = t && t.alive && t.emberSpot ? t.emberSpot(this) : null;
+      if (spot) { this.pos.set(spot.x, 0, spot.z); this.yaw = spot.yaw; }
+      else if (t && t.alive) {   // reappear behind the target, facing its back
         const bx = -Math.sin(t.yaw), bz = -Math.cos(t.yaw), d = t.radius + 1.0;
         this.pos.set(t.pos.x + bx * d, 0, t.pos.z + bz * d);
         this.yaw = yawTo(this.pos, t.pos);
@@ -532,7 +534,7 @@ export class Player {
     const n = Math.floor(this.t / 0.2);
     if (n > this.cycHits && this.t < 1.4) {
       this.cycHits = n; sfx.swing(1.2);
-      for (const e of g.enemies) if (e.alive && e.hittable && flatDist(e.pos, this.pos) < 3.3 + e.radius) {
+      for (const e of g.enemies) if (e.alive && e.hittable && flatDist(e.near(this.pos), this.pos) < 3.3 + e.radius) {
         const dir = new THREE.Vector3(e.pos.x - this.pos.x, 0, e.pos.z - this.pos.z).normalize();
         const res = e.receive({ from: this, dmg: 14, post: 14, dir, weight: 1.2, unblockable: true, knock: 0.6 });
         g.fx.sparkBurst(e.hitPoint(), dir, 8, new THREE.Color(1, 0.55, 0.2), 5); sfx.hitFlesh(1);
@@ -543,7 +545,7 @@ export class Player {
     if (!this.cycBurst && this.t >= 1.45) {
       this.cycBurst = true; sfx.flame(); g.fx.ring(this.pos, 7, 0.55, 0xff7a20); g.fx.ring(this.pos, 4.5, 0.4, 0xffd27a);
       g.fx.flash(this.pos.clone().setY(1.2), 5, 0.3, 0xffa040); g.fx.addShake(0.7); g.hitstop(0.1);
-      for (const e of g.enemies) if (e.alive && e.hittable && flatDist(e.pos, this.pos) < 5 + e.radius) {
+      for (const e of g.enemies) if (e.alive && e.hittable && flatDist(e.near(this.pos), this.pos) < 5 + e.radius) {
         const dir = new THREE.Vector3(e.pos.x - this.pos.x, 0, e.pos.z - this.pos.z).normalize();
         const res = e.receive({ from: this, dmg: 34, post: 55, dir, weight: 2, unblockable: true, knock: 4 });
         if (res === 'broken') g.onPostureBreak(e);
@@ -556,19 +558,19 @@ export class Player {
   findFinisherTarget() {
     for (const e of this.game.enemies) {
       if (!e.alive || e.state !== 'broken') continue;
-      if (flatDist(this.pos, e.pos) < 3.2 + e.radius) return e;
+      if (flatDist(this.pos, e.near(this.pos)) < 3.2 + e.radius) return e;
     }
     return null;
   }
   beginFinisher(e) {
     this.fin = FINISHERS[Math.floor(Math.random() * FINISHERS.length)];
     this.finTarget = e; this.setState('finisher', this.fin.clip, { blend: 0.06 }); this.armor = true; this.iframe = true;
-    this.yaw = yawTo(this.pos, e.pos); e.beginFinished(this);
+    this.yaw = yawTo(this.pos, e.near(this.pos)); e.beginFinished(this);
     this.finDone = false; this.game.cinematicZoom(1.4);
   }
   stFinisher(dt) {
     this.animOnly(dt); this.iframe = true;
-    const e = this.finTarget, want = e.radius + this.radius + 0.55, d = flatDist(this.pos, e.pos);
+    const e = this.finTarget, want = e.radius + this.radius + 0.55, d = flatDist(this.pos, e.near(this.pos));
     if (this.t < 0.35 && d > want) { const s = Math.min((d - want) / 0.1, 8); this.vel.set(Math.sin(this.yaw) * s, 0, Math.cos(this.yaw) * s); }
     else this.brake(dt, 20);
     if (this.fin.clip === 'finSpin') this.spin.y = -THREE.MathUtils.clamp((this.t - 0.15) / 0.3, 0, 1) * Math.PI * 2;

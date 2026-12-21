@@ -8,7 +8,7 @@ import { sfx } from './audio.js';
 
 const RED = new THREE.Color(1, 0.15, 0.08);
 
-class Enemy {
+export class Enemy {
   constructor(game, spawn) {
     this.game = game; this.spawn = spawn;
     this.radius = 0.45; this.solid = true; this.hittable = true; this.reachBonus = 1; this.launchable = true; this.y = 0; this.vy = 0;
@@ -32,6 +32,8 @@ class Enemy {
   }
   get hp01() { return this.hp / this.maxHp; }
   hitPoint() { return this.pos.clone().setY(this.rig.height * 0.62); }
+  near(p) { return this.pos; }   // closest point of the body to p (long creatures override this)
+  origin(a) { return a.from ? this.pos.clone().add(new THREE.Vector3(Math.sin(this.yaw) * a.from, 0, Math.cos(this.yaw) * a.from)) : this.pos; }
   get player() { return this.game.player; }
   distP() { return flatDist(this.pos, this.player.pos); }
 
@@ -72,7 +74,7 @@ class Enemy {
   locoBase(dt, speed01) { return humanoidLoco(this.phase, speed01, this.stance || P.ready, null, this.time); }
   moveAnim(dt) {
     const sp = Math.hypot(this.vel.x, this.vel.z);
-    this.phase += dt * (3.5 + sp * 1.5);
+    this.phase += dt * (3.2 + sp * 0.95);
     this.anim.update(dt, this.locoBase(dt, sp / this.runSpeed));
   }
   steer(dt, vx, vz, speed) {
@@ -105,7 +107,7 @@ class Enemy {
     if (ct < a.active[0]) this.face(dt, a.track ?? 3.5);
     if (a.red && !this.tele && realToActive < 0.55) { this.tele = true; this.telegraph(); }
     // golden glint: the "parry now" cue, just before a parryable blow lands
-    if (!a.red && !a.shock && !this.glinted && realToActive < 0.26 && this.distP() < (a.range || 4) + 3) { this.glinted = true; this.glint(); }
+    if (!a.red && !a.shock && !this.glinted && realToActive < 0.26 && flatDist(this.origin(a), this.player.pos) < (a.range || 4) + 3) { this.glinted = true; this.glint(); }
     if (!this.swung && ct >= a.active[0] - 0.03) { this.swung = true; sfx.swing(this.swingWeight || 1); }
     // lunge during the strike
     const l0 = a.active[0] - 0.06, l1 = a.active[1];
@@ -119,9 +121,9 @@ class Enemy {
     if (this.trail) this.trail.active = ct >= a.active[0] - 0.03 && ct <= a.active[1] + 0.02;
     if (ct >= a.active[0] && ct <= a.active[1] && !this.hitDone) {
       if (a.shock && !this.shocked) { this.shocked = true; this.doShock(a); }
-      else if (!a.shock && inArc(this.pos, this.yaw, this.player.pos, a.range, a.arc, this.player.radius)) {
+      else if (!a.shock && inArc(this.origin(a), this.yaw, this.player.pos, a.range, a.arc, this.player.radius)) {
         this.hitDone = true;
-        const dir = new THREE.Vector3(this.player.pos.x - this.pos.x, 0, this.player.pos.z - this.pos.z).normalize();
+        const o = this.origin(a), dir = new THREE.Vector3(this.player.pos.x - o.x, 0, this.player.pos.z - o.z).normalize();
         const res = this.player.receive({ from: this, dmg: a.dmg, post: a.post, dir, weight: a.weight || 1, unblockable: !!a.red, knock: a.knock });
         if (this.state !== 'attack') return;   // got parried into recoil
         if (res === 'hit' || res === 'killed') this.onLanded(a);

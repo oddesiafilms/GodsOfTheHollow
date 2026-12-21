@@ -33,7 +33,7 @@ function tex(name, srgb) {
   const k = name + srgb;
   if (!texCache[k]) {
     const t = loader.load('assets/tex/' + name + '.jpg');
-    t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4;
+    t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8;
     t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
     texCache[k] = t;
   }
@@ -77,15 +77,16 @@ export function triMaterial(texName, { color = 0xffffff, scale = 3, rough = 0.92
           float lane = 1. - smoothstep(1.2, 3.2, abs(vTP.x)), edgeD = smoothstep(4.4, 6.2, abs(vTP.x));
           diffuseColor.rgb *= (1. + lane * .1) * (1. - edgeD * .3);
           diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(.85, .9, .78), edgeD * .5);
-          float pm = smoothstep(.5, .53, texture2D(tC, vTP.xz / 17.).g * .5 + texture2D(tN, vTP.xz / 7.).r * .5 + .14) * smoothstep(.9, .99, tw.y) * step(vTP.y, .05);
-          diffuseColor.rgb *= mix(1., .38, pm); vPm = pm;
+          float pm = smoothstep(.5, .53, texture2D(tC, vTP.xz / 17.).g * .5 + texture2D(tN, vTP.xz / 7.).r * .5 + .07) * smoothstep(.9, .99, tw.y) * step(vTP.y, .05);
+          diffuseColor.rgb *= mix(1., .55, pm); vPm = pm;
         #endif`)
       .replace('#include <normal_fragment_maps>', `
         { vec3 nx = texture2D(tN, vTP.zy / uS).xyz * 2. - 1., ny = texture2D(tN, vTP.xz / uS).xyz * 2. - 1., nz = texture2D(tN, vTP.xy / uS).xyz * 2. - 1.;
           vec3 wn = normalize(vTN);
           vec3 p = wn + uNS * (vec3(0., nx.y, nx.x) * tw.x + vec3(ny.x, 0., ny.y) * tw.y + vec3(nz.x, nz.y, 0.) * tw.z);
-          normal = ${local ? 'normalize(normalMatrix * normalize(p))' : 'normalize((viewMatrix * vec4(normalize(mix(p, vec3(0., 1., 0.), vPm)), 0.)).xyz)'}; }`)
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n        roughnessFactor = mix(roughnessFactor, .16, vPm);');
+          normal = ${local ? 'normalize(normalMatrix * normalize(p))' : 'normalize((viewMatrix * vec4(normalize(mix(p, vec3(0., 1., 0.), vPm)), 0.)).xyz)'};
+          roughnessFactor = max(roughnessFactor, min(1., length(fwidth(normal)) * 3.)); }`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n        roughnessFactor = mix(roughnessFactor, .34, vPm);');
   };
   return m;
 }
@@ -97,7 +98,7 @@ export function kitMaterials() {
   MATS = {
     stone: triMaterial('ph_stone', { color: 0x9c958c, scale: 2.4, normal: 0.9 }),
     stoneDark: triMaterial('ph_stone', { color: 0x6e6861, scale: 2.8, normal: 0.9 }),
-    flag: triMaterial('ph_flag', { color: 0xa39d95, scale: 3.4, normal: 1.0, vertexColors: false, puddles: true }),
+    flag: triMaterial('ph_mono', { color: 0xc4bdb4, scale: 6.5, normal: 0.55, rough: 0.95, vertexColors: false, puddles: true }),
     cliff: triMaterial('ph_cliff', { color: 0xc8c0b6, scale: 5, normal: 1.0 }),
     wood: triMaterial('ph_wood', { color: 0xb8a898, scale: 1.8, normal: 0.8 }),
     iron: triMaterial('ph_iron', { color: 0x8a8580, scale: 1.4, rough: 0.7, metal: 0.4, normal: 0.6 }),
@@ -131,7 +132,7 @@ export function placeKit(scene, name, items, { shadow = true, receive = true, sl
   const parts = KIT[name]; if (!parts || !items.length) return [];
   const M = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), p = new THREE.Vector3(), s = new THREE.Vector3();
   const mats = kitMaterials(), out = [];
-  for (const group of chunked(items)) for (const part of parts) {
+  for (const group of chunked(items, far < 1e9 ? 96 : 400)) for (const part of parts) {
     const im = new THREE.InstancedMesh(part.geo, mats[slot || part.slot] || mats.stone, group.length);
     group.forEach((it, i) => {
       e.set(it.rx || 0, it.ry || 0, it.rz || 0); q.setFromEuler(e);
@@ -140,7 +141,7 @@ export function placeKit(scene, name, items, { shadow = true, receive = true, sl
       im.setMatrixAt(i, M);
       im.setColorAt(i, varyColor(it));
     });
-    im.castShadow = shadow; im.receiveShadow = receive;
+    im.name = 'kit:' + name; im.castShadow = shadow; im.receiveShadow = receive;
     im.computeBoundingSphere(); im.boundingSphere && (im.userData.far = far); if (far < 1e9) CHUNKS.push(im);
     scene.add(im); out.push(im);
   }

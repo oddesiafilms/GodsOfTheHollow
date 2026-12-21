@@ -34,10 +34,13 @@ class Game {
     this.quality = store.get('goth.quality', 'high');
     this.diffKey = store.get('goth.diff', 'warrior');
     this.diff = DIFFICULTY[this.diffKey];
-    this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true, powerPreference: 'high-performance' });
+    // with post-processing on, the screen's own multisampling is never used, so don't pay for it
+    this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: this.quality !== 'high', powerPreference: 'high-performance' });
+    this.touchDevice = matchMedia('(pointer: coarse)').matches;
+    this.resScale = this.touchDevice ? 0.8 : 1; this.frameAvg = 16; this.resT = 0;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping; this.renderer.toneMappingExposure = 0.95;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.shadowMap.enabled = true; this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.enabled = true; this.renderer.shadowMap.type = this.touchDevice ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(58, innerWidth / innerHeight, 0.1, 600);
     // soft reflections so armor and steel read as metal instead of black
@@ -123,13 +126,28 @@ class Game {
   applyQuality() {
     this.applyAO();
     const hi = this.quality === 'high';
-    const dpr = Math.min(devicePixelRatio || 1, hi ? 1.5 : 1);
-    this.renderer.setPixelRatio(dpr);
-    this.composer.setPixelRatio(dpr);
+    this.setRes();
     this.world.sun.castShadow = hi;
     this.renderer.shadowMap.enabled = hi;
     this.scene.traverse(o => { if (o.material) o.material.needsUpdate = true; });
     this.resize();
+  }
+  // render resolution: the screen's sharpness times a scale that follows the frame rate
+  setRes() {
+    const hi = this.quality === 'high';
+    const dpr = Math.min(devicePixelRatio || 1, hi ? 1.5 : 1) * this.resScale;
+    this.renderer.setPixelRatio(dpr); this.composer.setPixelRatio(dpr);
+    if (this.world?.fallU) this.world.fallU.uPx.value = dpr * innerHeight / 800;
+  }
+  adaptRes(frameMs) {
+    this.frameAvg += (Math.min(frameMs, 100) - this.frameAvg) * 0.05; this.resT += frameMs / 1000;
+    if (this.resT < 1.5 || this.fixedRes) return;
+    let s = this.resScale;
+    if (this.frameAvg > 21) s = Math.max(0.5, s * 0.87);          // under ~48 fps: draw fewer pixels
+    else if (this.frameAvg < 15.5 && this.resT > 4) s = Math.min(1, s * 1.06);   // steady 60: sharpen again
+    else return;
+    if (Math.abs(s - this.resScale) > 0.01) { this.resScale = s; this.setRes(); this.resize(); }
+    this.resT = 0;
   }
   resize() {
     const w = innerWidth, h = innerHeight;
@@ -292,7 +310,9 @@ class Game {
   // ---------- loop ----------
   loop(now) {
     requestAnimationFrame(t => this.loop(t));
-    let dt = Math.min(0.05, (now - this.last) / 1000); this.last = now;
+    const frameMs = now - this.last;
+    let dt = Math.min(0.05, frameMs / 1000); this.last = now;
+    if (this.mode === 'play') this.adaptRes(frameMs);
     const inp = this.input.poll();
     if (this.mode === 'paused') { if (inp.pressed.pause && !this.ui.anyOpen) this.pause(false); this.render(); return; }
     if (this.mode === 'play' && inp.pressed.pause) { this.pause(true); return; }

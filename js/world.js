@@ -5,6 +5,7 @@ import { dot } from './fx.js';
 import { KIT, placeKit, kitMaterials, kitGroup, cullChunks } from './kit.js';
 import { SCAN, placeScan } from './scan.js';
 import { buildDropped } from './rig.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 export const LAYOUT = {
   deckHalfW: 6.6, deckStart: 8, deckEnd: -95,
@@ -18,6 +19,26 @@ export const LAYOUT = {
   riverZ: x => 27 + Math.sin(x / 23) * 3,        // the ferry river on the near side
   emberZ: x => -44 + Math.sin(x / 37) * 14,      // the river of embers on the gorge floor
 };
+
+// Merge a group of static meshes into one mesh per material (fewer draw calls on phones and tablets)
+function bakeStatic(scene, group) {
+  group.updateMatrixWorld(true);
+  const byMat = new Map();
+  group.traverse(o => { if (o.isMesh && o.visible && !o.isInstancedMesh) { (byMat.get(o.material) || byMat.set(o.material, []).get(o.material)).push(o); } });
+  for (const [m, list] of byMat) {
+    const geos = list.map(o => {
+      let g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
+      for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(k)) g.deleteAttribute(k);
+      if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
+      if (!g.attributes.normal) g.computeVertexNormals();
+      g.morphAttributes = {};
+      return g.applyMatrix4(o.matrixWorld);
+    });
+    const merged = mergeGeometries(geos, false); if (!merged) continue;
+    const mesh = new THREE.Mesh(merged, m); mesh.castShadow = list[0].castShadow; mesh.receiveShadow = true; scene.add(mesh);
+  }
+  group.removeFromParent();
+}
 
 // ---------- noise ----------
 function hash(x, z) { const s = Math.sin(x * 127.1 + z * 311.7) * 43758.5453; return s - Math.floor(s); }
@@ -233,10 +254,10 @@ export class World {
           float far = smoothstep(60., 180., length(vWP - cameraPosition));
           vec3 soil = mix(texture2D(tSoil, vWP.xz/5.).rgb, texture2D(tSoil, vWP.xz/27.).rgb, .35 + far*.4);
           vec3 grav = mix(texture2D(tGravel, vWP.xz/4.).rgb, texture2D(tGravel, vWP.xz/19.).rgb, .3 + far*.4);
-          vec3 ash = mix(soil, vec3(dot(soil, vec3(.333))) * .85, .6);
+          vec3 ash = mix(soil, vec3(dot(soil, vec3(.333))) * vec3(.64, .6, .56), .45) * .68;   // charred earth under a dusting of ash
           vec3 rk = mix(tri(tRock, vWP, wn, 14.), tri(tRock, vWP, wn, 47.), .3 + far*.4);
           rk = mix(vec3(dot(rk, vec3(.299,.587,.114))), rk, .45) * .9;
-          vec3 col = mix(soil, grav, mk.g*.85);
+          vec3 col = mix(soil, grav * vec3(.78, .72, .66), mk.g*.55);
           col = mix(col, ash, mk.b);
           col = mix(col, rk, max(smoothstep(.15,.6,mk.r), smoothstep(.8,.5,wn.y)));
           // the gorge floor is burnt black, glowing near the river of embers
@@ -245,7 +266,7 @@ export class World {
           float ez = abs(vWP.z - (-44. + sin(vWP.x/37.)*14.));
           col += vec3(.9,.28,.05) * (1.-smoothstep(5.,20.,ez)) * deep * .35;
           col = mix(vec3(dot(col, vec3(.299,.587,.114))), col, .7);
-          col *= mix(1., mk.a, .8) * .64;
+          col *= mix(1., mk.a, .8) * .5;
           // wet earth along the river: darker, mossy, glossy
           float dR = abs(vWP.z - (27. + sin(vWP.x / 23.) * 3.));
           float wet = (1. - smoothstep(4.5, 9., dR)) * step(-4., vWP.y);
@@ -264,8 +285,9 @@ export class World {
             vec3 nX = texture2D(tRockN, vWP.zy/14.).xyz*2.-1., nY = texture2D(tRockN, vWP.xz/14.).xyz*2.-1., nZ = texture2D(tRockN, vWP.xy/14.).xyz*2.-1.;
             vec3 d = vec3(0., nX.y, nX.x)*b.x + vec3(nY.x, 0., nY.y)*b.y + vec3(nZ.x, nZ.y, 0.)*b.z;
             wn2 = normalize(wn2 + d * .9 * max(smoothstep(.2,.7,texture2D(tMask, tuv2).r), smoothstep(.8,.5,wn2.y)));
-            normal = normalize((viewMatrix * vec4(normalize(mix(wn2, vec3(0.,1.,0.), vPud)), 0.)).xyz); }`)
-        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n          roughnessFactor = mix(roughnessFactor, .18, vPud);');
+            normal = normalize((viewMatrix * vec4(normalize(mix(wn2, vec3(0.,1.,0.), vPud)), 0.)).xyz);
+            roughnessFactor = max(roughnessFactor, min(1., length(fwidth(normal)) * 3.)); }`)
+        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n          roughnessFactor = mix(roughnessFactor, .34, vPud);');
     };
     this.terrain = new THREE.Mesh(g, m); this.terrain.receiveShadow = true; this.scene.add(this.terrain);
   }
@@ -314,7 +336,7 @@ export class World {
     const p = g.attributes.position;
     for (let i = 0; i < p.count; i++) { const x = p.getX(i); p.setZ(i, p.getZ(i) + LAYOUT.riverZ(x)); p.setY(i, -1.15); }
     const nT = new THREE.TextureLoader().load('assets/tex/water_n.jpg'); nT.wrapS = nT.wrapT = THREE.RepeatWrapping; nT.colorSpace = THREE.NoColorSpace;
-    const m = this.waterMat = new THREE.MeshStandardMaterial({ color: 0x1f241c, roughness: 0.16, metalness: 0, transparent: true, envMapIntensity: 0.22 });
+    const m = this.waterMat = new THREE.MeshPhysicalMaterial({ color: 0x1f241c, roughness: 0.22, metalness: 0, transparent: true, envMapIntensity: 0.25, specularIntensity: 0.22 });
     const U = this.waterU = { uT: { value: 0 }, tWN: { value: nT } };
     m.onBeforeCompile = sh => {
       Object.assign(sh.uniforms, U);
@@ -376,7 +398,7 @@ export class World {
       for (let y = -15.1; y > fl - 2; y -= 4) (y > -24 ? piers : (this._plo ||= [])).push({ x: 0, y, z: z0, ry: (piers.length % 2) * Math.PI });
     }
     placeKit(this.scene, 'span', spans, { shadow: false });
-    placeKit(this.scene, 'pier', piers, { shadow: false }); placeKit(this.scene, 'pier_lo', this._plo || [], { shadow: false });
+    placeKit(this.scene, 'pier_lo', piers.concat(this._plo || []), { shadow: false });   // seen from far above: the light version is plenty
     const r = rand(11), par = [], pil = [], bro = [], sta = [];
     for (const side of [-1, 1]) {
       for (let z = L.deckStart - 1; z > L.deckEnd + 1; z -= 3.65) {
@@ -393,9 +415,6 @@ export class World {
     }
     placeKit(this.scene, 'parapet', par); placeKit(this.scene, 'pillar', pil); placeKit(this.scene, 'pillar_broken', bro);
     if (SCAN.gothic_statue) placeScan(this.scene, 'gothic_statue', sta); else placeKit(this.scene, 'statue', sta);
-    // one statue has fallen across the deck
-    placeScan(this.scene, 'gothic_statue', [{ x: 2.4, y: 0.75, z: -40, ry: 0.75, rx: -Math.PI / 2 + 0.08, s: 1.75 }]);
-    this.obstacles.push({ x: 1.3, z: -41.2, r: 0.8 }, { x: 2.2, z: -40, r: 0.8 }, { x: 3.1, z: -38.8, r: 0.8 });
   }
   boulders(lists, shadow) {   // scanned boulders; kit-style items (kit rocks were ~2.5 m across)
     const names = ['namaqualand_boulder_02', 'namaqualand_boulder_03', 'namaqualand_boulder_05'], mul = [1.0, 0.9, 1.6];
@@ -555,6 +574,7 @@ export class World {
       const s = buildDropped(r() < 0.8 ? 'rusty' : 'sword'); s.position.set(x, -0.08 - r() * 0.12, z); s.rotation.set(Math.PI + (r() - 0.5) * 0.5, r() * 6.28, (r() - 0.5) * 0.5);
       blades.add(s);
     }
+    bakeStatic(this.scene, blades);   // ninety little pieces become a handful of draws
     const shields = [];
     for (let i = 0; i < 9; i++) shields.push({ x: (r() < 0.5 ? -1 : 1) * (LAYOUT.deckHalfW - 0.9 - r()), y: 0.02, z: 2 - r() * 92, rx: -1.35 + r() * 0.3, ry: r() * 6.28, s: 0.9 });
     placeScan(this.scene, 'kite_shield', shields);
@@ -729,16 +749,51 @@ export class World {
   }
 
   buildParticles() {
-    const N = 1400, pos = new Float32Array(N * 3);
-    for (let i = 0; i < N; i++) { pos[i * 3] = (Math.random() - 0.5) * 60; pos[i * 3 + 1] = Math.random() * 25; pos[i * 3 + 2] = (Math.random() - 0.5) * 60; }
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    this.ash = new THREE.Points(g, new THREE.PointsMaterial({ map: dot(), color: 0xbdb2a6, size: 0.08, transparent: true, opacity: 0.7, depthWrite: false }));
-    this.ash.frustumCulled = false; this.scene.add(this.ash);
-    const E = 220, ep = new Float32Array(E * 3);
-    for (let i = 0; i < E; i++) { ep[i * 3] = (Math.random() - 0.5) * 50; ep[i * 3 + 1] = Math.random() * 30 - 20; ep[i * 3 + 2] = (Math.random() - 0.5) * 50; }
-    const eg = new THREE.BufferGeometry(); eg.setAttribute('position', new THREE.BufferAttribute(ep, 3));
-    this.embers = new THREE.Points(eg, new THREE.PointsMaterial({ map: dot(), color: 0xff8a3a, size: 0.16, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false }));
-    this.embers.frustumCulled = false; this.scene.add(this.embers);
+    // Ash and burning cinders falling out of the sky, all moved on the graphics chip (no per-frame work here).
+    // Every flake has a fixed seed; its place is worked out from time and wrapped into a box around the camera.
+    this.fallU = { uT: { value: 0 }, uC: { value: new THREE.Vector3() }, uPx: { value: 1 } };
+    const mk = (n, glow, box, h, spd, size) => {
+      const seed = new Float32Array(n * 4);
+      for (let i = 0; i < n * 4; i++) seed[i] = Math.random();
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3)); g.setAttribute('seed', new THREE.BufferAttribute(seed, 4));
+      const m = new THREE.ShaderMaterial({
+        transparent: true, depthWrite: false, blending: glow ? THREE.AdditiveBlending : THREE.NormalBlending, fog: true,
+        uniforms: { ...THREE.UniformsLib.fog, ...this.fallU, uBox: { value: box }, uH: { value: h }, uSpd: { value: spd }, uSize: { value: size } },
+        vertexShader: `attribute vec4 seed; uniform float uT, uBox, uH, uSpd, uSize, uPx; uniform vec3 uC; varying float vA, vHeat;
+          #include <fog_pars_vertex>
+          void main() {
+            float sp = uSpd * (.6 + seed.w * .8);
+            vec3 p = vec3(seed.x * uBox, seed.y * uH, seed.z * uBox);
+            p.y = mod(p.y - uT * sp, uH) - 6.;
+            p.x += uT * (.7 + seed.y * .5) + sin(uT * (.4 + seed.z) + seed.w * 40.) * 1.2;   // drifting on the wind
+            p.z += cos(uT * (.3 + seed.x * .6) + seed.y * 30.) * 1.;
+            p.x = uC.x + mod(p.x - uC.x + uBox * .5, uBox) - uBox * .5;
+            p.z = uC.z + mod(p.z - uC.z + uBox * .5, uBox) - uBox * .5;
+            p.y += uC.y * .0;
+            vec4 mvPosition = modelViewMatrix * vec4(p, 1.);
+            gl_Position = projectionMatrix * mvPosition;
+            ${glow ? 'vHeat = .55 + .45 * sin(uT * (3. + seed.x * 5.) + seed.z * 60.); vA = smoothstep(-6., 2., p.y);' : 'vHeat = 0.; vA = .55 + seed.x * .45;'}
+            float s = uSize * (.5 + seed.w);
+            gl_PointSize = clamp(s * uPx * 300. / -mvPosition.z, 1., 40. * uPx);
+            vA *= smoothstep(.4, 3., -mvPosition.z);
+            #include <fog_vertex>
+          }`,
+        fragmentShader: `varying float vA, vHeat;
+          #include <fog_pars_fragment>
+          void main() {
+            vec2 d = gl_PointCoord - .5; float r = dot(d, d) * 4.;
+            ${glow
+              ? 'float a = exp(-r * 3.) * vA; vec3 c = mix(vec3(1., .3, .05), vec3(1., .75, .35), vHeat) * (.6 + vHeat * .9); gl_FragColor = vec4(c * a, a);'
+              : 'float a = smoothstep(1., .35, r) * vA * .75; gl_FragColor = vec4(vec3(.62, .58, .54), a);'}
+            #include <fog_fragment>
+          }`,
+      });
+      const pts = new THREE.Points(g, m); pts.frustumCulled = false; this.scene.add(pts); return pts;
+    };
+    this.ash = mk(4200, false, 46, 24, 1.1, 0.085);          // grey ash, thick in the air
+    this.embers = mk(2000, true, 44, 24, 0.75, 0.15);       // lava ash: cinders still glowing as they fall
+    this.sparks = mk(320, true, 22, 12, 1.5, 0.08);         // a few close, bright ones right around you
     // dead leaves and ash flakes tumbling low over the ground in the gusts
     const LN = 160, lp = new Float32Array(LN * 3);
     for (let i = 0; i < LN; i++) { lp[i * 3] = (Math.random() - 0.5) * 40; lp[i * 3 + 1] = Math.random() * 2.5; lp[i * 3 + 2] = (Math.random() - 0.5) * 40; }
@@ -820,22 +875,7 @@ export class World {
       a.needsUpdate = true;
     }
     this.time += dt; const t = this.time;
-    const a = this.ash.geometry.attributes.position, A = a.array;
-    for (let i = 0; i < A.length; i += 3) {
-      A[i] += (0.6 + Math.sin(t * 0.5 + i) * 0.3) * dt; A[i + 1] -= (0.9 + (i % 7) * 0.08) * dt; A[i + 2] += Math.cos(t * 0.3 + i) * 0.2 * dt;
-      if (A[i + 1] < -4) A[i + 1] += 25;
-      A[i] = center.x + ((A[i] - center.x + 30) % 60 + 60) % 60 - 30;
-      A[i + 2] = center.z + ((A[i + 2] - center.z + 30) % 60 + 60) % 60 - 30;
-    }
-    a.needsUpdate = true;
-    const e = this.embers.geometry.attributes.position, E = e.array;
-    for (let i = 0; i < E.length; i += 3) {
-      E[i] += Math.sin(t + i) * 0.4 * dt; E[i + 1] += (0.8 + (i % 5) * 0.2) * dt;
-      if (E[i + 1] > 16) E[i + 1] = -30;
-      E[i] = center.x + ((E[i] - center.x + 25) % 50 + 50) % 50 - 25;
-      E[i + 2] = center.z + ((E[i + 2] - center.z + 25) % 50 + 50) % 50 - 25;
-    }
-    e.needsUpdate = true;
+    this.fallU.uT.value = t; this.fallU.uC.value.copy(center);
     for (const s of this.smokeSprites) this.setFrame(s.tex, t * s.sp2 + s.ph);
     for (const f of this.flames) if (f.lit) {
       const fl = 0.85 + Math.sin(t * 13 + f.grp.position.x) * 0.08 + Math.sin(t * 23 + f.grp.position.z) * 0.07;
