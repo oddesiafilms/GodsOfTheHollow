@@ -12,9 +12,9 @@ export const RULES = {
 };
 
 export const DIFFICULTY = {
-  story: { dmgTaken: 0.55, parryWindow: 0.28, perfectWindow: 0.11, enemyPosture: 0.8, label: 'Story' },
-  warrior: { dmgTaken: 1, parryWindow: 0.18, perfectWindow: 0.07, enemyPosture: 1, label: 'Warrior' },
-  ashborn: { dmgTaken: 1.35, parryWindow: 0.13, perfectWindow: 0.05, enemyPosture: 1.15, label: 'Ashborn' },
+  story: { dmgTaken: 0.55, parryWindow: 0.42, perfectWindow: 0.16, enemyPosture: 0.8, windMul: 0.75, label: 'Story' },
+  warrior: { dmgTaken: 1, parryWindow: 0.3, perfectWindow: 0.1, enemyPosture: 1, windMul: 0.87, label: 'Warrior' },
+  ashborn: { dmgTaken: 1.35, parryWindow: 0.2, perfectWindow: 0.07, enemyPosture: 1.15, windMul: 1, label: 'Ashborn' },
 };
 
 export const tmpV = new THREE.Vector3();

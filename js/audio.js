@@ -70,6 +70,7 @@ export const sfx = {
   dodge() { noise(0.25, { type: 'lowpass', f0: 700, f1: 200, gain: 0.25, attack: 0.03 }); },
   postureBreak() { tone(220, 0.6, { type: 'triangle', gain: 0.3, slide: 0.5 }); noise(0.5, { type: 'lowpass', f0: 2500, f1: 200, gain: 0.4 }); },
   finisher() { tone(60, 0.8, { gain: 0.6, slide: 0.5 }); noise(0.6, { type: 'lowpass', f0: 3000, f1: 100, gain: 0.6 }); },
+  glint() { tone(2600, 0.18, { gain: 0.05 }); tone(3900, 0.12, { gain: 0.03, when: 0.02 }); },
   telegraph() { tone(300, 0.35, { type: 'sawtooth', gain: 0.07, slide: 1.8 }); tone(310, 0.35, { type: 'sawtooth', gain: 0.07, slide: 1.8 }); },
   flame() { noise(0.9, { type: 'lowpass', f0: 400, f1: 4000, gain: 0.55, attack: 0.05 }); tone(70, 0.9, { gain: 0.5, slide: 0.6 }); },
   heal() { [523, 659, 784].forEach((f, i) => tone(f, 0.6, { gain: 0.08, when: i * 0.08 })); },

@@ -19,15 +19,15 @@
 <body>
 <canvas id="view"></canvas>
 
-<!-- HUD -->
+<!-- ============ HUD ============ -->
 <div id="hud" class="hidden">
   <div id="bars">
     <div class="bar hp"><div class="fill" id="hpFill"></div><div class="lag" id="hpLag"></div></div>
     <div class="bar st"><div class="fill" id="stFill"></div></div>
-    <div class="bar fl"><div class="fill" id="flFill"></div><span class="tag">FLAME</span></div>
+    <div class="bar fl"><div class="fill" id="flFill"></div><i class="notch"></i><span class="tag">FLAME</span></div>
     <div class="bar pp"><div class="fill" id="ppFill"></div></div>
   </div>
-  <div id="flask"><span class="flask-icon"></span><span id="flaskCount">3</span></div>
+  <div id="flask"><svg viewBox="0 0 24 24"><path d="M10 3h4M10 3v5l-4 7a4 4 0 0 0 3.5 6h5a4 4 0 0 0 3.5-6l-4-7V3"/></svg><span id="flaskCount">3</span></div>
   <div id="bossBar" class="hidden">
     <div id="bossName">The Hollow Warden</div>
     <div class="bar boss"><div class="fill" id="bossFill"></div><div class="lag" id="bossLag"></div></div>
@@ -35,56 +35,137 @@
   </div>
   <div id="prompt" class="hidden"></div>
   <div id="toast" class="hidden"></div>
-  <button id="pauseBtn" aria-label="Pause">II</button>
+  <div id="moveName"></div>
+  <button id="pauseBtn" aria-label="Pause"><svg viewBox="0 0 24 24"><path d="M9 5v14M15 5v14"/></svg></button>
 </div>
 
-<!-- Touch controls -->
+<!-- ============ Touch controls ============ -->
 <div id="touch" class="hidden">
   <div id="stickZone"></div>
   <div id="stickBase" class="hidden"><div id="stickKnob"></div></div>
-  <div id="btns">
-    <button class="tbtn" id="bAttack" data-act="attack">ATTACK<small>hold: heavy</small></button>
-    <button class="tbtn" id="bGuard" data-act="guard">GUARD<small>tap: parry</small></button>
-    <button class="tbtn" id="bDodge" data-act="dodge">DODGE</button>
-    <button class="tbtn" id="bFlame" data-act="flame">FLAME</button>
-    <button class="tbtn small" id="bLock" data-act="lock">LOCK</button>
-    <button class="tbtn small" id="bHeal" data-act="heal">HEAL</button>
-    <button class="tbtn small hidden" id="bUse" data-act="use">REST</button>
+  <div id="swipeHint">swipe &uarr; &darr; for moves</div>
+  <button class="tbtn" id="bAttack" data-act="attack" aria-label="Attack">
+    <svg viewBox="0 0 24 24"><path d="M19.5 3.5l1 1L9.5 15.5 7 16.5l1-2.5z"/><path d="M6 13.5l4.5 4.5M4.5 18l1.5 1.5M5.2 16.8L3 19"/></svg><span>Attack</span></button>
+  <button class="tbtn" id="bGuard" data-act="guard" aria-label="Guard">
+    <svg viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6z"/><path d="M12 7v9"/></svg><span>Guard</span></button>
+  <button class="tbtn" id="bDodge" data-act="dodge" aria-label="Dodge">
+    <svg viewBox="0 0 24 24"><path d="M5 12a7 7 0 0 1 12.5-4.3M18 4v4h-4M19 12a7 7 0 0 1-12.5 4.3M6 20v-4h4"/></svg><span>Dodge</span></button>
+  <button class="tbtn flame" id="bFlame" data-act="flame" aria-label="Ashen Arts">
+    <svg viewBox="0 0 24 24"><path d="M12 3c1 4 5 5.5 5 10a5 5 0 0 1-10 0c0-3 2-4 2.2-6.8 1.6 1 2.6 2.7 2.6 4.6 1-1.2 1.2-3.4.2-7.8z"/></svg><span>Arts</span></button>
+  <button class="tbtn small" id="bLock" data-act="lock" aria-label="Lock on">
+    <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6.5"/><path d="M12 2.5v4M12 17.5v4M2.5 12h4M17.5 12h4"/></svg><span>Lock</span></button>
+  <button class="tbtn small" id="bHeal" data-act="heal" aria-label="Heal">
+    <svg viewBox="0 0 24 24"><path d="M10 3h4M10 3v5l-4 7a4 4 0 0 0 3.5 6h5a4 4 0 0 0 3.5-6l-4-7V3"/></svg><span>Heal</span></button>
+  <button class="tbtn small hidden" id="bUse" data-act="use" aria-label="Rest">
+    <svg viewBox="0 0 24 24"><path d="M12 4c1.2 3 4 4.2 4 7.2a4 4 0 0 1-8 0c0-2 1-3 2-4 .2 1.6 1 2.2 2 2.4 0-2-1-3.2 0-5.6zM5 21l14-3M5 18l14 3"/></svg><span>Rest</span></button>
+  <div id="swipeFx"></div>
+</div>
+
+<!-- layout editor bar -->
+<div id="layoutBar" class="hidden">
+  <span>Drag buttons to move them</span>
+  <label>Size <input type="range" id="sizeSlider" min="0.7" max="1.5" step="0.05" value="1"></label>
+  <button id="layoutReset">Reset</button>
+  <button id="layoutDone" class="gold">Done</button>
+</div>
+
+<!-- ============ Title ============ -->
+<div id="title" class="screen">
+  <div class="title-wrap">
+    <div class="ornament"></div>
+    <h1>GODS OF THE HOLLOW</h1>
+    <div class="ornament flip"></div>
+    <div class="subtitle">Stage I &middot; The Causeway of Ash</div>
+    <nav class="menu">
+      <button id="startBtn" class="mbtn primary">Awaken</button>
+      <button class="mbtn" data-open="moves">Moves</button>
+      <button class="mbtn" data-open="settings">Settings</button>
+    </nav>
+    <div class="hint">Best in landscape &middot; Touch, controller or keyboard</div>
   </div>
 </div>
 
-<!-- Screens -->
-<div id="title" class="screen">
-  <div class="title-wrap">
-    <div class="pre">a prototype</div>
-    <h1>GODS OF THE HOLLOW</h1>
-    <div class="sub">Stage 1 &middot; The Causeway of Ash</div>
-    <button id="startBtn" class="big">AWAKEN</button>
-    <div class="hint">Best in landscape. Touch or controller.<br>Keyboard: WASD move &middot; J attack (hold = heavy) &middot; K guard/parry &middot; Space dodge &middot; L lock &middot; F flame &middot; R heal &middot; E rest</div>
+<!-- ============ Pause ============ -->
+<div id="pause" class="screen hidden">
+  <div class="panel narrow">
+    <h2>Paused</h2>
+    <nav class="menu">
+      <button id="resumeBtn" class="mbtn primary">Resume</button>
+      <button class="mbtn" data-open="moves">Moves</button>
+      <button class="mbtn" data-open="settings">Settings</button>
+      <button id="restartBtn" class="mbtn">Restart</button>
+    </nav>
+  </div>
+</div>
+
+<!-- ============ Settings ============ -->
+<div id="settings" class="screen sub hidden">
+  <div class="panel">
+    <h2>Settings</h2>
+    <div class="row"><span>Graphics</span><button class="opt" id="qualBtn">High</button></div>
+    <div class="row"><span>Difficulty</span><button class="opt" id="diffBtn">Warrior</button></div>
+    <div class="row"><span>Sound</span><button class="opt" id="sndBtn">On</button></div>
+    <div class="row"><span>Vibration</span><button class="opt" id="vibBtn">On</button></div>
+    <div class="row"><span>Camera speed</span><input type="range" id="sensSlider" min="0.4" max="2" step="0.1" value="1"></div>
+    <div class="row"><span>Touch buttons</span><button class="opt" id="editLayoutBtn">Move &amp; resize</button></div>
+    <div class="diffnote" id="diffNote"></div>
+    <button class="mbtn back" data-close>Back</button>
+  </div>
+</div>
+
+<!-- ============ Moves ============ -->
+<div id="moves" class="screen sub hidden">
+  <div class="panel wide">
+    <h2>Moves</h2>
+    <div class="moves-grid">
+      <section><h3>Sword</h3>
+        <dl>
+          <dt>Combo</dt><dd>Tap <b>Attack</b> up to four times</dd>
+          <dt>Heavy</dt><dd>Hold <b>Attack</b>, release. Longer hold hits harder</dd>
+          <dt>Crescent Cleave</dt><dd>Attack, attack, <i>wait a beat</i>, attack</dd>
+          <dt>Finisher</dt><dd>Fill the enemy's gold bar, then <b>Attack</b></dd>
+          <dt>Backstab</dt><dd>Any hit from behind does extra damage</dd>
+        </dl></section>
+      <section><h3>Defence</h3>
+        <dl>
+          <dt>Parry</dt><dd>Tap <b>Guard</b> when the <span class="gold-t">gold glint</span> flashes</dd>
+          <dt>Riposte</dt><dd>After a perfect parry, tap <b>Attack</b></dd>
+          <dt>Block</dt><dd>Hold <b>Guard</b>. Costs stamina</dd>
+          <dt>Red flash</dt><dd><span class="red">Can't be parried.</span> Dodge it</dd>
+        </dl></section>
+      <section><h3>Flips</h3>
+        <dl>
+          <dt>Roll</dt><dd><b>Dodge</b></dd>
+          <dt>Backflip</dt><dd>Double-tap <b>Dodge</b></dd>
+          <dt>Side flip</dt><dd>Locked on: stick sideways + <b>Dodge</b></dd>
+          <dt>Vault</dt><dd>Locked on, close: stick toward them + <b>Dodge</b>. Flip over and hit their back</dd>
+          <dt>Spin Slash</dt><dd><b>Attack</b> right after any roll or flip</dd>
+        </dl></section>
+      <section><h3>Swipes <small>(right side of the screen)</small></h3>
+        <dl>
+          <dt>Swipe up</dt><dd>Close: <b>Launcher</b>, throws them in the air. Far: <b>Dash Stab</b></dd>
+          <dt>In the air</dt><dd>Tap <b>Attack</b> to spin-slash; the third hit slams them down</dd>
+          <dt>Swipe down</dt><dd><b>Flip Slam</b>, a somersault overhead strike</dd>
+          <dt>Swipe sideways</dt><dd>Switch lock-on target</dd>
+        </dl></section>
+      <section><h3>Ashen Arts <small>(fill with hits and parries)</small></h3>
+        <dl>
+          <dt>Ember Step</dt><dd>Tap <b>Arts</b> (half the Flame): vanish, reappear behind them, strike</dd>
+          <dt>Cinder Cyclone</dt><dd>Hold <b>Arts</b> (full Flame): a spinning storm of fire</dd>
+        </dl></section>
+      <section><h3>Keyboard &amp; controller</h3>
+        <dl class="small">
+          <dt>Keyboard</dt><dd>WASD move &middot; J attack &middot; K guard &middot; Space dodge &middot; F arts &middot; L lock &middot; R heal &middot; E rest &middot; Q swipe up &middot; Z swipe down</dd>
+          <dt>Controller</dt><dd>RB attack &middot; LB guard &middot; B dodge &middot; Y arts &middot; R3 lock &middot; X heal &middot; D-pad up/down swipe moves &middot; D-pad right rest</dd>
+        </dl></section>
+    </div>
+    <button class="mbtn back" data-close>Back</button>
   </div>
 </div>
 
 <div id="caption" class="hidden"></div>
 <div id="bigCard" class="hidden"><div class="l1" id="bigL1"></div><div class="l2" id="bigL2"></div></div>
-
-<div id="pause" class="screen hidden">
-  <div class="panel">
-    <h2>Paused</h2>
-    <button id="resumeBtn" class="big">Resume</button>
-    <div class="row"><span>Graphics</span><button id="qualBtn">High</button></div>
-    <div class="row"><span>Difficulty</span><button id="diffBtn">Warrior</button></div>
-    <div class="row"><span>Sound</span><button id="sndBtn">On</button></div>
-    <button id="restartBtn">Restart from the beginning</button>
-    <div class="help">
-      <b>How to fight</b><br>
-      Tap GUARD just as a hit lands to <b>parry</b>. Parries fill the enemy's gold <b>posture</b> bar.<br>
-      Fill it to break them, then ATTACK for a <b>finisher</b>.<br>
-      <span class="red">Red flash</span> = can't be parried. Dodge it.<br>
-      While locked on: push the stick + ATTACK for a thrust (forward), sweep (sideways) or rising cut (back).
-    </div>
-  </div>
-</div>
-
+<div id="fade"></div>
 <div id="rotate" class="hidden">Turn your tablet sideways</div>
 <div id="loading">Kindling&hellip;</div>
 

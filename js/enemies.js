@@ -10,7 +10,7 @@ const RED = new THREE.Color(1, 0.15, 0.08);
 class Enemy {
   constructor(game, spawn) {
     this.game = game; this.spawn = spawn;
-    this.radius = 0.45; this.solid = true; this.hittable = true; this.reachBonus = 1;
+    this.radius = 0.45; this.solid = true; this.hittable = true; this.reachBonus = 1; this.launchable = true; this.y = 0; this.vy = 0;
     this.alive = true; this.time = 0;
   }
   init(rig, clips) {
@@ -21,7 +21,7 @@ class Enemy {
   }
   reset() {
     const s = this.spawn;
-    this.pos = new THREE.Vector3(s.x, 0, s.z); this.yaw = s.yaw ?? 0; this.vel = new THREE.Vector3();
+    this.pos = new THREE.Vector3(s.x, 0, s.z); this.yaw = s.yaw ?? 0; this.vel = new THREE.Vector3(); this.y = 0; this.vy = 0;
     this.hp = this.maxHp; this.post = 0; this.lastHit = -9; this.alive = true; this.hittable = true; this.solid = true;
     this.state = 'idle'; this.t = 0; this.cur = null; this.cool = 0; this.phase = Math.random() * 6; this.circleDir = Math.random() < 0.5 ? 1 : -1;
     this.root.visible = true; this.root.scale.setScalar(1); this.root.position.copy(this.pos);
@@ -43,6 +43,12 @@ class Enemy {
   update(dt) {
     this.time += dt; this.t += dt;
     if (this.state === 'gone') return;
+    // air time: launched, juggled or slammed back down
+    if (this.y > 0 || this.vy > 0) {
+      this.vy -= (this.state === 'air' ? 15 : 22) * dt; this.y += this.vy * dt;
+      if (this.y <= 0) { this.y = 0; const v = this.vy; this.vy = 0; if (this.state === 'air') this.land(v); }
+      this.root.position.y = this.y;
+    }
     if (this.state === 'dead') return this.stDead(dt);
     if (this.time - this.lastHit > RULES.postureRegenDelay && this.state !== 'broken' && this.state !== 'finished')
       this.post = Math.max(0, this.post - this.postRegen * dt);
@@ -54,7 +60,7 @@ class Enemy {
       if (d < m && d > 0.001) { this.pos.x += dx / d * (m - d) * 0.5; this.pos.z += dz / d * (m - d) * 0.5; }
     }
     this.game.world.clamp(this.pos, this.radius);
-    this.root.position.copy(this.pos); this.root.rotation.y = this.yaw;
+    this.root.position.set(this.pos.x, this.y, this.pos.z); this.root.rotation.y = this.yaw;
     if (this.trail && this.rig.weapon) {
       this.trail._base = this.rig.weapon.userData.base.getWorldPosition(this.trail._base || new THREE.Vector3());
       this.trail._tip = this.rig.weapon.userData.tip.getWorldPosition(this.trail._tip || new THREE.Vector3());
@@ -86,16 +92,19 @@ class Enemy {
   // ---------- attacks ----------
   beginAttack(name) {
     const a = this.attacks[name];
-    this.cur = { ...a, name }; this.hitDone = false; this.tele = false; this.swung = false; this.shocked = false;
-    this.setState('attack', a.clip, { blend: 0.12, speed: a.wind * this.speedMul });
+    this.cur = { ...a, name }; this.hitDone = false; this.tele = false; this.glinted = false; this.swung = false; this.shocked = false;
+    this.setState('attack', a.clip, { blend: 0.12, speed: this.windSpeed(a) });
     this.atkYaw = this.yaw;
   }
+  windSpeed(a) { return a.wind * this.speedMul * (this.game.diff.windMul || 1); }
   stAttack(dt) {
     const a = this.cur, ct = this.anim.t;
     if (ct >= a.active[0] - 0.02) this.anim.speed = a.speed * this.speedMul;
-    const realToActive = (a.active[0] - ct) / (a.wind * this.speedMul);
+    const realToActive = (a.active[0] - ct) / this.windSpeed(a);
     if (ct < a.active[0]) this.face(dt, a.track ?? 3.5);
     if (a.red && !this.tele && realToActive < 0.55) { this.tele = true; this.telegraph(); }
+    // golden glint: the "parry now" cue, just before a parryable blow lands
+    if (!a.red && !a.shock && !this.glinted && realToActive < 0.26 && this.distP() < (a.range || 4) + 3) { this.glinted = true; this.glint(); }
     if (!this.swung && ct >= a.active[0] - 0.03) { this.swung = true; sfx.swing(this.swingWeight || 1); }
     // lunge during the strike
     const l0 = a.active[0] - 0.06, l1 = a.active[1];
@@ -136,6 +145,11 @@ class Enemy {
     }
     this.hitDone = true;
   }
+  glint() {
+    sfx.glint();
+    const tip = this.rig.weapon ? this.rig.weapon.userData.tip.getWorldPosition(new THREE.Vector3()) : this.hitPoint();
+    this.game.fx.flash(tip, 1.5 * (this.rig.scale || 1), 0.26, 0xffd36a);
+  }
   telegraph() {
     sfx.telegraph();
     const tip = this.rig.weapon ? this.rig.weapon.userData.tip.getWorldPosition(new THREE.Vector3()) : this.hitPoint();
@@ -161,6 +175,22 @@ class Enemy {
       if (this.post >= this.maxPost) { this.breakPosture(); return 'broken'; }
       this.anim.play(CLIPS.blockHit, { blend: 0.03 }); this.t = Math.min(this.t, 0.3);
       return 'blocked';
+    }
+    // thrown into the air by a launcher, or hit while airborne
+    if (hit.launch && this.launchable && this.state !== 'broken') {
+      this.hp -= hit.dmg; this.post += hit.post * D.enemyPosture;
+      if (this.hp <= 0) { this.vy = 6; this.y = 0.01; this.die(); return 'killed'; }
+      this.setState('air', this.airClip || this.hurtClip || 'hurt', { blend: 0.03 }); this.vy = hit.launch; this.y = 0.01;
+      this.vel.set(hit.dir.x * 0.6, 0, hit.dir.z * 0.6); this.game.tokens.release(this);
+      return 'launched';
+    }
+    if (this.state === 'air') {
+      this.hp -= hit.dmg; this.post += hit.post * D.enemyPosture * 0.5;
+      if (hit.juggle) this.vy = Math.max(this.vy, hit.juggle);
+      if (hit.slamDown) this.vy = -14;
+      this.vel.set(hit.dir.x * 0.4, 0, hit.dir.z * 0.4);
+      if (this.hp <= 0) { this.die(); return 'killed'; }
+      return 'hit';
     }
     const brokenBonus = this.state === 'broken' ? 1.4 : 1;
     this.hp -= hit.dmg * brokenBonus;
@@ -195,6 +225,13 @@ class Enemy {
     this.vel.set(0, 0, 0); this.game.tokens.release(this);
     sfx.postureBreak(); this.game.fx.flash(this.hitPoint(), 2.2, 0.35, 0xffd27a);
   }
+  land(v) {
+    this.game.fx.ashBurst(this.pos.clone().setY(0.2), 26, undefined, 3); sfx.step(true); this.game.fx.addShake(0.2);
+    if (v < -9) { this.hp -= 10; if (this.hp <= 0) return this.die(); }
+    this.setState('downed', this.downClip || 'downed', { blend: 0.05 });
+  }
+  stDowned(dt) { this.brake(dt, 6); this.anim.update(dt, P.ready); if (this.t > 1.25) { this.setState('chase'); this.anim.stop(0.25); this.cool = 0.5; } }
+  stAir(dt) { this.brake(dt, 1.5); this.anim.update(dt, P.ready); }
   stBroken(dt) {
     this.brake(dt, 6); this.anim.update(dt, P.ready);
     if (this.t > 2.6) { this.post = this.maxPost * 0.45; this.setState('recover', 'getUp', { blend: 0.1 }); this.cool = 0.9; }
@@ -223,7 +260,7 @@ class Enemy {
 export class Footman extends Enemy {
   constructor(game, spawn) {
     super(game, spawn);
-    this.maxHp = 95; this.maxPost = 70; this.postRegen = 9; this.runSpeed = 3.6; this.speedMul = 1;
+    this.maxHp = 95; this.maxPost = 70; this.postRegen = 9; this.runSpeed = 3.6; this.speedMul = 1; this.airClip = 'airHurt';
     this.attacks = {
       slash: { clip: 'light1', wind: 0.3, speed: 0.95, active: [0.15, 0.25], dmg: 24, post: 20, range: 2.3, arc: 110, lunge: 1.4, track: 3.5, next: 'back', nextChance: 0.45 },
       back: { clip: 'light2', wind: 0.42, speed: 0.95, active: [0.14, 0.24], dmg: 22, post: 18, range: 2.3, arc: 110, lunge: 1.0, track: 2.5 },
@@ -272,6 +309,8 @@ export class Footman extends Enemy {
       case 'recoil': this.brake(dt, 6); this.anim.update(dt, this.locoBase(dt, 0)); if (this.t > this.recoilT) { this.setState('chase'); this.anim.stop(0.2); this.cool = 0.5; } break;
       case 'broken': this.stBroken(dt); break;
       case 'finished': this.anim.update(dt, P.kneel); break;
+      case 'air': this.stAir(dt); break;
+      case 'downed': this.stDowned(dt); break;
     }
   }
 }
@@ -322,6 +361,8 @@ export class Hound extends Enemy {
       case 'recoil': this.brake(dt, 5); this.anim.update(dt, this.locoBase(dt, 0)); if (this.t > this.recoilT) { this.setState('chase'); this.anim.stop(0.2); this.cool = 0.6; } break;
       case 'broken': this.stBroken(dt); break;
       case 'finished': this.anim.update(dt, this.locoBase(dt, 0)); break;
+      case 'air': this.brake(dt, 1.5); this.anim.update(dt, this.locoBase(dt, 0)); break;
+      case 'downed': this.brake(dt, 6); this.anim.update(dt, this.locoBase(dt, 0)); if (this.t > 1.0) { this.setState('chase'); this.anim.stop(0.25); this.cool = 0.5; } break;
     }
   }
   recoverTime() { return 0.7 + Math.random() * 0.7; }
@@ -332,7 +373,7 @@ export class Hound extends Enemy {
 export class Warden extends Enemy {
   constructor(game, spawn) {
     super(game, spawn);
-    this.isBoss = true;
+    this.isBoss = true; this.launchable = false;
     this.maxHp = 1500; this.maxPost = 260; this.postRegen = 12; this.runSpeed = 4.6; this.speedMul = 1; this.radius = 0.95;
     this.name = 'The Hollow Warden'; this.title = 'Last Captain of the Causeway';
     this.swingWeight = 2.2;

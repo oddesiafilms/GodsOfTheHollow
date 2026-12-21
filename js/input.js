@@ -1,7 +1,7 @@
 // Unified input: touch (stick + buttons + camera drag), keyboard + mouse, and gamepad.
 // Game code reads one snapshot per frame from input.poll().
 
-const BUTTONS = ['attack', 'guard', 'dodge', 'flame', 'lock', 'heal', 'use', 'pause'];
+const BUTTONS = ['attack', 'guard', 'dodge', 'flame', 'lock', 'heal', 'use', 'pause', 'swipeUp', 'swipeDown'];
 
 export class Input {
   constructor(canvas) {
@@ -18,6 +18,7 @@ export class Input {
     this.padIndex = null;
     this.padPrev = {};
     this.lockSwipe = 0;             // -1 / +1 when the player flicks the camera while locked
+    this.sens = 1;                  // camera sensitivity
     for (const b of BUTTONS) { this.held[b] = false; this.pressed[b] = false; this.released[b] = false; }
     this._bindKeyboard();
     this._bindTouch();
@@ -25,6 +26,7 @@ export class Input {
   }
 
   _set(source, action, down) {
+    if (this.blocked && down) return;
     const map = this.src[source];
     if (!!map[action] === down) return;
     map[action] = down;
@@ -35,7 +37,7 @@ export class Input {
   }
 
   _bindKeyboard() {
-    const kmap = { KeyJ: 'attack', KeyK: 'guard', Space: 'dodge', KeyF: 'flame', KeyL: 'lock', KeyR: 'heal', KeyE: 'use', Escape: 'pause', KeyP: 'pause' };
+    const kmap = { KeyJ: 'attack', KeyK: 'guard', Space: 'dodge', KeyF: 'flame', KeyL: 'lock', KeyR: 'heal', KeyE: 'use', Escape: 'pause', KeyP: 'pause', KeyQ: 'swipeUp', KeyZ: 'swipeDown' };
     window.addEventListener('keydown', e => {
       if (e.repeat) return;
       this.keys.add(e.code);
@@ -58,7 +60,7 @@ export class Input {
     });
     window.addEventListener('mousemove', e => {
       if (this.usingTouch) return;
-      if (document.pointerLockElement === this.canvas || e.buttons) { this.cam.x += e.movementX; this.cam.y += e.movementY; }
+      if (document.pointerLockElement === this.canvas || e.buttons) { this.cam.x += e.movementX * this.sens; this.cam.y += e.movementY * this.sens; }
     });
   }
 
@@ -99,20 +101,27 @@ export class Input {
     this.canvas.addEventListener('pointerdown', e => {
       if (e.pointerType === 'mouse') return;
       this.usingTouch = true;
-      camTouches.set(e.pointerId, { x: e.clientX, y: e.clientY, t: performance.now(), sx: e.clientX });
+      camTouches.set(e.pointerId, { x: e.clientX, y: e.clientY, t: performance.now(), sx: e.clientX, sy: e.clientY, bx: 0, by: 0, live: false });
       this.canvas.setPointerCapture(e.pointerId);
     });
     this.canvas.addEventListener('pointermove', e => {
       const t = camTouches.get(e.pointerId);
       if (!t) return;
-      this.cam.x += (e.clientX - t.x) * 1.6; this.cam.y += (e.clientY - t.y) * 1.6;
+      const dx = (e.clientX - t.x) * 1.6 * this.sens, dy = (e.clientY - t.y) * 1.6 * this.sens;
       t.x = e.clientX; t.y = e.clientY;
+      // hold back camera motion for the first moments so a quick swipe doesn't yank the view
+      if (!t.live && performance.now() - t.t < 170) { t.bx += dx; t.by += dy; return; }
+      if (!t.live) { t.live = true; this.cam.x += t.bx; this.cam.y += t.by; }
+      this.cam.x += dx; this.cam.y += dy;
     });
     const endCam = e => {
       const t = camTouches.get(e.pointerId);
       if (!t) return;
-      const dt = performance.now() - t.t, dx = e.clientX - t.sx;
-      if (dt < 300 && Math.abs(dx) > 50) this.lockSwipe = Math.sign(dx);
+      const dt = performance.now() - t.t, dx = e.clientX - t.sx, dy = e.clientY - t.sy;
+      const swipe = dt < 320 && Math.hypot(dx, dy) > 55;
+      if (swipe && Math.abs(dy) > Math.abs(dx) * 1.2) { const a = dy < 0 ? 'swipeUp' : 'swipeDown'; this._set('touch', a, true); this._set('touch', a, false); this.onSwipe?.(a, t.sx, t.sy, e.clientX, e.clientY); }
+      else if (swipe) this.lockSwipe = Math.sign(dx);
+      else if (!t.live) { this.cam.x += t.bx; this.cam.y += t.by; }
       camTouches.delete(e.pointerId);
     };
     this.canvas.addEventListener('pointerup', endCam);
@@ -156,7 +165,9 @@ export class Input {
     this._set('pad', 'flame', b(3));
     this._set('pad', 'heal', b(2));
     this._set('pad', 'lock', b(11));
-    this._set('pad', 'use', b(12));
+    this._set('pad', 'use', b(15));
+    this._set('pad', 'swipeUp', b(12));
+    this._set('pad', 'swipeDown', b(13));
     this._set('pad', 'pause', b(9));
     const rx = ax(2), ry = ax(3);
     this.cam.x += rx * 14; this.cam.y += ry * 10;

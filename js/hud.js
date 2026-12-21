@@ -8,6 +8,8 @@ export class HUD {
     this.el = { hud: $('hud'), hp: $('hpFill'), hpLag: $('hpLag'), st: $('stFill'), fl: $('flFill'), pp: $('ppFill'), flask: $('flaskCount'),
       boss: $('bossBar'), bossName: $('bossName'), bossFill: $('bossFill'), bossLag: $('bossLag'), bossPost: $('bossPost'),
       prompt: $('prompt'), toast: $('toast'), caption: $('caption'), big: $('bigCard'), bigL1: $('bigL1'), bigL2: $('bigL2'), use: $('bUse') };
+    this.flBtn = document.getElementById('bFlame'); this.mn = document.getElementById('moveName');
+    this.swipes = 0;
     this.hpLag = 1; this.bossLagV = 1; this.toastT = 0; this.captionQ = []; this.captionT = 0; this.bigT = 0;
     // damage vignette
     this.vig = document.createElement('div');
@@ -34,6 +36,12 @@ export class HUD {
     e.st.style.width = (Math.max(0, p.st) / p.maxSt * 100) + '%';
     e.fl.style.width = p.flame + '%';
     e.fl.parentElement.classList.toggle('ready', p.flame >= 100);
+    e.fl.parentElement.classList.toggle('half', p.flame >= 50);
+    if (this.flBtn) {
+      this.flBtn.style.setProperty('--fl', (p.flame / 100).toFixed(3));
+      this.flBtn.classList.toggle('half', p.flame >= 50 && p.flame < 100);
+      this.flBtn.classList.toggle('full', p.flame >= 100);
+    }
     e.pp.style.width = (p.post / p.maxPost * 100) + '%';
     e.pp.parentElement.classList.toggle('show', p.post > 2);
     e.flask.textContent = p.flasks;
@@ -70,6 +78,16 @@ export class HUD {
     if (this.captionT > 0) { this.captionT -= dt; if (this.captionT <= 0) this.nextCaption(); }
   }
 
+  moveName(text) {
+    const m = this.mn; m.textContent = text; m.classList.remove('show'); void m.offsetWidth; m.classList.add('show');
+  }
+  swipeFx(x0, y0, x1, y1) {
+    const f = document.getElementById('swipeFx'), len = Math.hypot(x1 - x0, y1 - y0);
+    f.style.left = x0 + 'px'; f.style.top = y0 + 'px'; f.style.height = len + 'px';
+    f.style.transform = `rotate(${Math.atan2(x0 - x1, y1 - y0)}rad)`;
+    f.classList.remove('go'); void f.offsetWidth; f.classList.add('go');
+    if (++this.swipes >= 3) document.getElementById('swipeHint').classList.add('gone');
+  }
   toast(text, dur = 2.2) { const e = this.el.toast; e.textContent = text; e.classList.remove('hidden'); this.toastT = dur; }
   prompt(text) { const e = this.el.prompt; if (!text) { e.classList.add('hidden'); this.el.use.classList.add('hidden'); return; } e.textContent = text; e.classList.remove('hidden'); this.el.use.classList.remove('hidden'); }
   big(l1, l2 = '', cls = '', dur = 3.5) { const e = this.el; e.bigL1.textContent = l1; e.bigL2.textContent = l2; e.big.className = cls; this.bigT = dur; }

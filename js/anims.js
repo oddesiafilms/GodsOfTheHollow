@@ -81,6 +81,23 @@ export const CLIPS = {
   finisher: c(1.3, [[0, R], [0.3, P.plungeUp], [0.48, P.plungeDown], [1.0, P.plungeDown], [1.3, R]], { full: true }),
   roar: c(1.8, [[0, P.relaxed], [0.5, P.roarPose], [1.4, P.roarPose], [1.8, P.ready]]),
   getUp: c(0.9, [[0, P.kneel], [0.9, R]], { full: true }),
+
+  airHurt: c(0.4, [[0, P.hurt], [0.4, P.stagger]], { full: true, hold: true }),
+  // ---- special moves ----
+  riposte: c(0.66, [[0, P.parryFlick], [0.08, P.windL], [0.16, P.strikeR], [0.25, P.windHighR], [0.34, P.strikeLowL], [0.66, R]], { legs: 'base' }),
+  launch: c(0.62, [[0, R], [0.12, P.riseLow], [0.24, P.riseHigh], [0.62, P.riseHigh]], { full: true }),
+  airSpin: c(0.42, [[0, P.sweepWind], [0.15, P.sweepOut], [0.42, P.sweepOut]], { full: true }),
+  airSlam: c(0.85, [[0, P.overUp], [0.18, P.overUp], [0.3, P.overDown], [0.6, P.overDown], [0.85, R]], { full: true }),
+  flipSlam: c(0.95, [[0, R], [0.08, P.tuck], [0.42, P.tuck], [0.5, P.overUp], [0.6, P.overDown], [0.78, P.overDown], [0.95, R]], { full: true }),
+  spin: c(0.62, [[0, P.sweepWind], [0.18, P.sweepWind], [0.32, P.sweepOut], [0.62, R]], { full: true }),
+  crescent: c(1.0, [[0, P.strikeR], [0.3, P.sweepWind], [0.46, P.sweepOut], [0.7, P.sweepOut], [1.0, R]], { full: true }),
+  emberSlash: c(0.6, [[0, P.windL], [0.12, P.windL], [0.2, P.strikeR], [0.6, R]], { legs: 'base' }),
+  cyclone: c(0.4, [[0, P.sweepOut], [0.2, P.flameRelease], [0.4, P.sweepOut]], { loop: true, full: true }),
+  flip: c(0.6, [[0, P.tuck], [0.6, P.tuck]], { full: true }),
+  airIdle: c(0.3, [[0, P.riseHigh], [0.3, P.riseHigh]], { loop: true, full: true }),
+  downed: c(1.2, [[0, P.fallen], [0.5, P.fallen], [1.2, P.kneel]], { full: true }),
+  finSpin: c(1.3, [[0, R], [0.28, P.overUp], [0.45, P.overDown], [1.0, P.overDown], [1.3, R]], { full: true }),
+  finThrust: c(1.3, [[0, R], [0.28, P.thrustBack], [0.42, P.thrustOut], [1.0, P.thrustOut], [1.3, R]], { full: true }),
 };
 
 // ---------- Procedural locomotion ----------
@@ -131,6 +148,7 @@ export const HOUND_CLIPS = {
   pounce: c(1.25, [[0, H.crouch], [0.55, H.crouch], [0.7, H.lunge], [0.95, H.bite], [1.25, H.crouch]], { full: true }),
   hurt: c(0.4, [[0, H.hurt], [0.4, H.crouch]], { full: true }),
   blockHit: c(0.4, [[0, H.hurt], [0.4, H.crouch]], { full: true }),
+  downed: c(1.0, [[0, H.down], [0.6, H.down], [1.0, H.crouch]], { full: true }),
   stagger: c(2.0, [[0, H.hurt], [0.3, H.down], [2.0, H.down]], { full: true, hold: true }),
   death: c(1.0, [[0, H.hurt], [0.4, H.down], [1.0, H.down]], { full: true, hold: true }),
   howl: c(1.2, [[0, H.crouch], [0.3, { neck: [-0.9, 0, 0], head: [-0.4, 0, 0], jaw: [0.9, 0, 0], torso: [-0.25, 0, 0], lift: [0, 0.05, 0] }], [1.0, { neck: [-0.9, 0, 0], head: [-0.4, 0, 0], jaw: [0.9, 0, 0], torso: [-0.25, 0, 0] }], [1.2, H.crouch]], { full: true }),

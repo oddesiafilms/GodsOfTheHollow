@@ -12,10 +12,10 @@ import { Player } from './player.js';
 import { Footman, Hound, Warden } from './enemies.js';
 import { Tokens, DIFFICULTY, yawTo, flatDist, angleDiff } from './combat.js';
 import { HUD } from './hud.js';
-import { initAudio, sfx, setSound, soundOn, setTension } from './audio.js';
+import { initAudio, sfx, setTension } from './audio.js';
+import { UI, store } from './ui.js';
 
 const Q = new URLSearchParams(location.search);
-const store = { get(k, d) { try { return localStorage.getItem(k) ?? d; } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem(k, v); } catch (e) { } } };
 
 class Game {
   constructor() {
@@ -47,7 +47,7 @@ class Game {
     this.checkpoint = LAYOUT.shrines[0];
     this.setupComposer();
     this.applyQuality();
-    this.bindUI();
+    this.ui = new UI(this);
     this.resize(); addEventListener('resize', () => this.resize());
     this.placeAtCheckpoint(true);
     this.last = performance.now();
@@ -90,7 +90,6 @@ class Game {
     this.world.sun.castShadow = hi;
     this.renderer.shadowMap.enabled = hi;
     this.scene.traverse(o => { if (o.material) o.material.needsUpdate = true; });
-    document.getElementById('qualBtn').textContent = hi ? 'High' : 'Low';
     this.resize();
   }
   resize() {
@@ -101,23 +100,16 @@ class Game {
     document.getElementById('rotate').classList.toggle('hidden', !(touch && h > w && this.mode !== 'title'));
   }
 
-  bindUI() {
-    const $ = id => document.getElementById(id);
-    $('startBtn').addEventListener('click', () => this.start());
-    $('resumeBtn').addEventListener('click', () => this.pause(false));
-    $('qualBtn').addEventListener('click', () => { this.quality = this.quality === 'high' ? 'low' : 'high'; store.set('goth.quality', this.quality); this.applyQuality(); });
-    $('diffBtn').textContent = this.diff.label;
-    $('diffBtn').addEventListener('click', () => {
-      const keys = Object.keys(DIFFICULTY); this.diffKey = keys[(keys.indexOf(this.diffKey) + 1) % keys.length];
-      this.diff = DIFFICULTY[this.diffKey]; store.set('goth.diff', this.diffKey); $('diffBtn').textContent = this.diff.label;
-    });
-    $('sndBtn').addEventListener('click', () => { setSound(!soundOn()); $('sndBtn').textContent = soundOn() ? 'On' : 'Off'; });
-    $('restartBtn').addEventListener('click', () => { this.pause(false); this.checkpoint = LAYOUT.shrines[0]; this.bossDefeated = false; for (const s of this.world.shrineObjs) if (s.id !== 'start') { s.lit = false; this.world.setFlame(s.flame, false); } this.respawn(); });
-    document.addEventListener('visibilitychange', () => { if (document.hidden && this.mode === 'play') this.pause(true); });
+  restart() {
+    this.checkpoint = LAYOUT.shrines[0]; this.bossDefeated = false; this.saidGate = false;
+    for (const s of this.world.shrineObjs) if (s.id !== 'start') { s.lit = false; this.world.setFlame(s.flame, false); }
+    this.respawn();
   }
 
   start() {
     initAudio();
+    document.addEventListener('visibilitychange', () => { if (document.hidden && this.mode === 'play') this.pause(true); });
+    const fade = document.getElementById('fade'); fade.classList.add('on'); setTimeout(() => fade.classList.remove('on'), 60);
     const el = document.documentElement;
     if (matchMedia('(pointer: coarse)').matches) {
       try { el.requestFullscreen?.().then(() => screen.orientation?.lock?.('landscape').catch(() => { })).catch(() => { }); } catch (e) { }
@@ -144,6 +136,7 @@ class Game {
     if (on && this.mode !== 'play') return;
     if (!on && this.mode !== 'paused') return;
     this.mode = on ? 'paused' : 'play';
+    if (!on) this.ui.closeAll();
     document.getElementById('pause').classList.toggle('hidden', !on);
     this.last = performance.now();
   }
@@ -154,10 +147,13 @@ class Game {
     const H = {
       move: touch ? 'Left side: move · Right side: drag to look' : 'WASD to move · drag the mouse to look',
       lock: touch ? 'Enemies ahead. Tap LOCK to focus on one.' : 'Enemies ahead. Press L to lock on.',
-      parry: touch ? 'Tap GUARD the moment a blow lands to parry' : 'Tap K the moment a blow lands to parry',
+      parry: touch ? 'Gold glint on their blade? Tap GUARD to parry' : 'Gold glint on their blade? Tap K to parry',
+      riposte: touch ? 'Perfect parry! Tap ATTACK now to riposte' : 'Perfect parry! Attack now to riposte',
+      swipe: touch ? 'Swipe up near an enemy to launch them. Swipe down to Flip Slam' : 'Q near an enemy to launch them. Z to Flip Slam',
+      vault: touch ? 'Locked on and close: push toward them + DODGE to vault over' : 'Locked on and close: push toward them + Space to vault over',
       broken: touch ? 'Posture broken! ATTACK for a finisher' : 'Posture broken! Attack for a finisher',
       red: 'Red flash: it cannot be parried. Dodge!',
-      flame: touch ? 'The Flame is ready. Tap FLAME.' : 'The Flame is ready. Press F.',
+      flame: touch ? 'Half Flame: tap ARTS for Ember Step. Full: hold it for Cinder Cyclone' : 'Half Flame: tap F for Ember Step. Full: hold F for Cinder Cyclone',
       heal: touch ? 'Low on health. Tap HEAL to drink.' : 'Low on health. Press R to drink.',
     };
     this.hud.toast(H[key], 3.4);
@@ -173,8 +169,8 @@ class Game {
     this.fx.sparkBurst(p, hit.dir.clone().negate(), perfect ? 46 : 26, perfect ? new THREE.Color(1, 0.95, 0.7) : undefined, perfect ? 9 : 7);
     this.fx.flash(p, perfect ? 3.2 : 1.8, perfect ? 0.28 : 0.16);
     this.hitstop(perfect ? 0.12 : 0.07); this.fx.addShake(perfect ? 0.5 : 0.3);
-    if (perfect) { this.slowmo(0.35, 0.25); this.hud.toast('Perfect parry', 0.9); }
-    if (navigator.vibrate) try { navigator.vibrate(perfect ? [20, 30, 20] : 20); } catch (e) { }
+    if (perfect) { this.slowmo(0.35, 0.25); this.hud.moveName('PERFECT PARRY'); setTimeout(() => this.hint('riposte'), 200); }
+    if (navigator.vibrate && this.vibrate) try { navigator.vibrate(perfect ? [20, 30, 20] : 20); } catch (e) { }
   }
   onDodged() { }
   onPostureBreak(e) { this.hint('broken'); this.fx.addShake(0.4); }
@@ -257,7 +253,7 @@ class Game {
     requestAnimationFrame(t => this.loop(t));
     let dt = Math.min(0.05, (now - this.last) / 1000); this.last = now;
     const inp = this.input.poll();
-    if (this.mode === 'paused') { if (inp.pressed.pause) this.pause(false); return; }
+    if (this.mode === 'paused') { if (inp.pressed.pause && !this.ui.anyOpen) this.pause(false); this.render(); return; }
     if (this.mode === 'play' && inp.pressed.pause) { this.pause(true); return; }
     if (this.mode === 'title') { this.titleCam(dt); this.world.update(dt, this.player.pos); this.fx.update(dt); this.render(); return; }
 
@@ -304,7 +300,9 @@ class Game {
     if (p.pos.z < -12) this.hint('lock');
     if (!this.hints.has('parry') && this.enemies.some(e => e.state === 'attack' && !e.isBoss && e.distP() < 4)) this.hint('parry');
     if (this.enemies.some(e => e.tele && e.state === 'attack' && e.distP() < 9)) this.hint('red');
-    if (p.flame >= 100) this.hint('flame');
+    if (p.flame >= 50) this.hint('flame');
+    if (this.hints.has('parry') && !this.hints.has('swipe') && p.pos.z < -45) this.hint('swipe');
+    if (this.hints.has('swipe') && !this.hints.has('vault') && p.pos.z < -80) this.hint('vault');
     if (p.hp < p.maxHp * 0.35 && p.flasks > 0) this.hint('heal');
     // shrines
     let near = null;
