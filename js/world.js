@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { mat } from './rig.js';
 import { dot } from './fx.js';
-import { KIT, placeKit, kitMaterials } from './kit.js';
+import { KIT, placeKit, kitMaterials, kitGroup } from './kit.js';
 
 export const LAYOUT = {
   deckHalfW: 6.6, deckStart: 8, deckEnd: -95,
@@ -52,7 +52,10 @@ export function heightAt(x, z) {
   const kl = smooth(Lw.halfW + 6, Lw.halfW, Math.abs(x)) * smooth(Lw.zMax + 6, Lw.zMax, z) * smooth(LAYOUT.gorge.near - 3, LAYOUT.gorge.near + 1, z);
   const kp = smooth(P.r + 8, P.r + 1, Math.hypot(x - P.x, z - P.z));
   const k = Math.max(kl, kp);
-  return y * (1 - k) + Math.max(-0.05, Math.min(y, 0.0)) * k;
+  const yl = y * (1 - k) + Math.max(-0.05, Math.min(y, 0.0)) * k;
+  // the ferry river cuts a proper channel with banks, deep enough to float the boat
+  const dr = Math.abs(z - LAYOUT.riverZ(x)), carve = smooth(9, 3.5, dr);
+  return carve > 0 ? Math.min(yl, yl * (1 - carve) + (-2.6) * carve) : yl;
 }
 function proceduralHeight(x, z) {
   const G = LAYOUT.gorge;
@@ -275,7 +278,7 @@ export class World {
     const g = new THREE.PlaneGeometry(700, 16, 140, 1); g.rotateX(-Math.PI / 2);
     const p = g.attributes.position;
     for (let i = 0; i < p.count; i++) { const x = p.getX(i); p.setZ(i, p.getZ(i) + LAYOUT.riverZ(x)); p.setY(i, -1.15); }
-    this.waterMat = new THREE.MeshStandardMaterial({ color: 0x0d0c0b, roughness: 0.22, metalness: 0.1, transparent: true, opacity: 0.94, envMapIntensity: 0.3 });
+    this.waterMat = new THREE.MeshStandardMaterial({ color: 0x080706, roughness: 0.32, metalness: 0, transparent: true, opacity: 0.97, envMapIntensity: 0.12 });
     const w = new THREE.Mesh(g, this.waterMat); w.receiveShadow = true; this.scene.add(w);
   }
 
@@ -417,15 +420,13 @@ export class World {
   buildVillage() {
     const r = rand(57), wall = new THREE.MeshStandardMaterial({ color: 0x5a5048, roughness: 1 });
     const rz = LAYOUT.riverZ(3.4);
-    for (let k = 0; k < 7; k++) this.addBox(3.4, 0.18, 1.0, 3.4, -0.3, 19.4 + k * 1.1, this.wood);
-    for (const [x, z] of [[1.8, 19.5], [5, 19.5], [1.8, 25], [5, 25]]) this.addBox(0.25, 2.4, 0.25, x, -0.9, z, this.wood);
-    const boat = new THREE.Group(); boat.position.set(7.8, -1.05, rz - 0.2); boat.rotation.y = 0.15;
-    const hull = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.6, 6), this.wood); hull.position.y = 0.1; boat.add(hull);
-    for (const sx of [-1, 1]) { const side = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.6, 6.2), this.wood); side.position.set(sx * 0.9, 0.45, 0); boat.add(side); }
-    const prow = new THREE.Mesh(new THREE.ConeGeometry(0.9, 1.6, 4), this.wood); prow.rotation.x = Math.PI / 2; prow.position.set(0, 0.3, 3.7); prow.scale.set(1, 1, 0.5); boat.add(prow);
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 2.4), this.wood); pole.position.set(0, 1.4, 2.6); boat.add(pole);
-    boat.traverse(o => { o.castShadow = true; }); this.scene.add(boat); this.boat = boat;
-    this.makeFlame(7.8 + Math.sin(0.15) * 2.6, 1.55, rz - 0.2 + Math.cos(0.15) * 2.6, 0.35, true);
+    // the ferry jetty, Wenna's boat and the lantern that marks the crossing (Blender kit)
+    placeKit(this.scene, 'dock', [{ x: 3.4, y: 0.06, z: 18.6, ry: Math.PI }]);
+    placeKit(this.scene, 'lantern_post', [{ x: 1.2, y: 0, z: 18.2, ry: Math.PI * 0.9 }]);
+    this.makeFlame(1.2 + Math.cos(Math.PI * 0.9) * 0.75, 2.75, 18.2 - Math.sin(Math.PI * 0.9) * 0.75, 0.25, true);
+    const boat = kitGroup('boat'); boat.position.set(7.4, -1.05, rz - 0.4); boat.rotation.y = Math.PI + 0.15;
+    this.scene.add(boat); this.boat = boat;
+    this.makeFlame(7.4 + 0.515, 0.95, rz - 0.4 + 3.41, 0.35, true);
     const spots = [[-16, 13], [-24, 19], [-15, 38], [17, 12], [26, 17], [19, 40], [-34, 12], [36, 13], [-28, 44], [30, 45], [-44, 22], [46, 24]];
     const vh = { house_ruin: [], house_a: [], house_b: [] };
     for (const [x, z] of spots) {
@@ -492,6 +493,16 @@ export class World {
       if (Math.abs(x) < 9) continue;
       const y = heightAt(x, z), s = 1.2 + r() * r() * 5;
       rk[i % 3].push({ x, y: y - s * 0.25, z, s, rx: (r() - 0.5) * 0.5, ry: r() * 6.28, rz: (r() - 0.5) * 0.5 });
+    }
+    // rock outcrops breaking out of both gorge walls
+    const GZ = LAYOUT.gorge;
+    for (let i = 0; i < 160; i++) {
+      const near = i % 2 === 0, x = (r() - 0.5) * 320;
+      if (Math.abs(x) < 10) continue;
+      const z = near ? GZ.near - 1 - r() * 9 : GZ.far + 1 + r() * 9, y = heightAt(x, z);
+      if (y > -2 || y < GZ.floor + 3) continue;
+      const s = 2.5 + r() * 5;
+      rk[i % 3].push({ x, y, z, s, sx: 1.3, sy: 0.8 + r() * 0.6, rx: (r() - 0.5) * 0.8, ry: r() * 6.28, rz: (r() - 0.5) * 0.8 });
     }
     ['rock_a', 'rock_b', 'rock_c'].forEach((n, k) => placeKit(this.scene, n, rk[k], { slot: 'cliff', shadow: false }));
     // dry grass and weeds pushing up through the cracks
@@ -660,7 +671,7 @@ export class World {
     if (this.fogGate.visible) { this.fogGate.material.uniforms.t.value = t; const u = this.fogGate.material.uniforms.op; u.value = Math.min(1, u.value + dt); }
     this.emberMat.uniforms.t.value = t; this.mistMat.uniforms.t.value = t; this.shaftMat.uniforms.t.value = t;
     for (const l of this.emberLights) l.intensity = 260 * (0.9 + Math.sin(t * 2 + l.position.x) * 0.1);
-    if (this.boat) { this.boat.position.y = -1.05 + Math.sin(t * 1.2) * 0.05; this.boat.rotation.z = Math.sin(t * 0.9) * 0.03; }
+    if (this.boat) { this.boat.position.y = -1.12 + Math.sin(t * 1.2) * 0.05; this.boat.rotation.z = Math.sin(t * 0.9) * 0.03; }
     this.sky.position.copy(center);
   }
 

@@ -80,7 +80,7 @@ export function kitMaterials() {
   MATS = {
     stone: triMaterial('ashlar', { color: 0xc4b8a6, scale: 2.6, normal: 0.5 }),
     flag: triMaterial('stone', { color: 0xb0a496, scale: 3.0, normal: 0.7, vertexColors: false, contrast: 0.62 }),
-    cliff: triMaterial('rock', { color: 0xa89c8e, scale: 4.5, normal: 0.8 }),
+    cliff: triMaterial('rock', { color: 0xa89c8e, scale: 9, normal: 0.55 }),
     stoneDark: triMaterial('ashlar', { color: 0x8c847a, scale: 2.8, normal: 0.5 }),
     wood: triMaterial('wood', { color: 0x9a8a7a, scale: 1.6, normal: 0.5 }),
     iron: triMaterial('iron', { color: 0x8a8580, scale: 1.2, rough: 0.6, metal: 0.55, normal: 0.4 }),
@@ -108,4 +108,11 @@ export function placeKit(scene, name, items, { shadow = true, receive = true, sl
     scene.add(im); out.push(im);
   }
   return out;
+}
+
+// A single, movable copy of a kit piece (for things that animate, like the ferry).
+export function kitGroup(name, { shadow = true } = {}) {
+  const g = new THREE.Group(), mats = kitMaterials();
+  for (const part of KIT[name] || []) { const m = new THREE.Mesh(part.geo, mats[part.slot] || mats.stone); m.castShadow = shadow; m.receiveShadow = true; g.add(m); }
+  return g;
 }
