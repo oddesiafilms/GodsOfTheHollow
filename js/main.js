@@ -72,7 +72,7 @@ class Game {
       // the hounds that feed on the fallen
       { T: Hound, x: -2.4, z: -50, yaw: 0 },
       { T: Hound, x: 2.4, z: -53, yaw: 0 },
-      { T: Footman, x: 0.2, z: -60, yaw: 0 },
+      { T: Footman, x: 0.2, z: -60, yaw: 0, sergeant: true },
       // last guard before the plaza
       { T: Footman, x: -2.2, z: -84, yaw: 0, hood: true },
       { T: Footman, x: 2.4, z: -87, yaw: 0, kneel: true },

@@ -4,9 +4,10 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 
 export const SKINS = {};
-export async function loadSkins(list = { knight: 'assets/chars/ashborn_knight.glb' }) {
+export async function loadSkins(list = { knight: 'assets/chars/ashborn_knight.glb', undead_footman: 'assets/chars/undead_footman.glb', undead_pilgrim: 'assets/chars/undead_pilgrim.glb', undead_sergeant: 'assets/chars/undead_sergeant.glb' }) {
   const gl = new GLTFLoader(); gl.setMeshoptDecoder(MeshoptDecoder);
   await Promise.all(Object.entries(list).map(async ([k, url]) => {
     try { SKINS[k] = await gl.loadAsync(url); } catch (e) { console.warn('skin failed', k, e); }
@@ -25,7 +26,8 @@ const CHILD = { hips: 'spine', spine: 'chest', chest: 'neck', neck: 'head', rSh:
 
 export function dressRig(rig, key, { height = 1.85, yaw = 0 } = {}) {
   const g = SKINS[key]; if (!g) return false;
-  const model = g.scene;
+  // the first user takes the loaded scene; later ones (a squad of soldiers) get their own copy with its own skeleton
+  const model = g._used ? cloneSkinned(g.scene) : g.scene; g._used = true;
   // fit the model to the rig's height, feet on the ground, facing the rig's forward
   const box = new THREE.Box3().setFromObject(model), h = box.max.y - box.min.y;
   model.scale.setScalar(height / h); model.rotation.y = yaw; model.position.y = -box.min.y * height / h;

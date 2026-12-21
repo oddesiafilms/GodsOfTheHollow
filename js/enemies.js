@@ -1,5 +1,6 @@
 // Enemies: shared behaviour plus the Hollowed Footman, the Ash Hound and the Hollow Warden.
 import * as THREE from 'three';
+import { dressRig, SKINS } from './skin.js';
 import { buildHumanoid, buildHound, Animator, mat } from './rig.js';
 import { CLIPS, HOUND_CLIPS, P, humanoidLoco, houndLoco } from './anims.js';
 import { RULES, yawTo, angleDiff, turnToward, flatDist, inArc, facingAttacker } from './combat.js';
@@ -267,7 +268,11 @@ export class Footman extends Enemy {
       thrust: { clip: 'light4', wind: 0.38, speed: 0.95, active: [0.26, 0.38], dmg: 28, post: 22, range: 2.9, arc: 35, lunge: 2.4, track: 3 },
       overhead: { clip: 'light3', wind: 0.3, speed: 0.9, active: [0.22, 0.32], dmg: 32, post: 26, range: 2.4, arc: 60, lunge: 1.2, track: 2.5, weight: 1.5 },
     };
-    this.init(buildHumanoid({ armor: 0x4a4540, cloth: 0x332a22, under: 0x231d19, trim: 0x5a4a32, helm: spawn.hood ? 'hood' : 'knight', weapon: 'rusty', shield: true, eyes: 0xff7a2a, capeColor: 0x2c241f, cape: !spawn.hood }), CLIPS);
+    const rig = buildHumanoid({ armor: 0x4a4540, cloth: 0x332a22, under: 0x231d19, trim: 0x5a4a32, helm: spawn.hood ? 'hood' : 'knight', weapon: 'rusty', shield: true, eyes: 0xff7a2a, capeColor: 0x2c241f, cape: !spawn.hood });
+    // the Tripo-made undead: hooded pilgrims, heavier sergeants, and the rank-and-file soldiers
+    const want = spawn.hood ? 'undead_pilgrim' : spawn.sergeant ? 'undead_sergeant' : 'undead_footman';
+    dressRig(rig, SKINS[want] ? want : 'undead_footman', { height: 1.8, yaw: -Math.PI / 2 });
+    this.init(rig, CLIPS);
     this.stance = P.ready;
   }
   think(dt) {
