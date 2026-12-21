@@ -1,0 +1,102 @@
+// Procedural sound: every effect is synthesized with Web Audio, so no files are needed.
+// Swap in recorded sounds later (for example from ElevenLabs) by replacing these functions.
+
+let ctx = null, master = null, enabled = true, noiseBuf = null, ambience = null;
+
+export function initAudio() {
+  if (ctx) { if (ctx.state === 'suspended') ctx.resume(); return; }
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) return;
+  ctx = new AC();
+  master = ctx.createGain(); master.gain.value = 0.8;
+  const comp = ctx.createDynamicsCompressor();
+  comp.threshold.value = -14; comp.ratio.value = 4;
+  master.connect(comp); comp.connect(ctx.destination);
+  noiseBuf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
+  const d = noiseBuf.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  startAmbience();
+}
+
+export function setSound(on) { enabled = on; if (master) master.gain.value = on ? 0.8 : 0; }
+export function soundOn() { return enabled; }
+
+function noise(dur, { type = 'bandpass', f0 = 1200, f1 = 600, q = 1, gain = 0.5, attack = 0.005, when = 0 } = {}) {
+  if (!ctx) return;
+  const t = ctx.currentTime + when;
+  const src = ctx.createBufferSource(); src.buffer = noiseBuf;
+  src.playbackRate.value = 0.8 + Math.random() * 0.4;
+  const f = ctx.createBiquadFilter(); f.type = type; f.Q.value = q;
+  f.frequency.setValueAtTime(f0, t); f.frequency.exponentialRampToValueAtTime(Math.max(40, f1), t + dur);
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(gain, t + attack);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  src.connect(f); f.connect(g); g.connect(master);
+  src.start(t, Math.random()); src.stop(t + dur + 0.05);
+}
+
+function tone(freq, dur, { type = 'sine', gain = 0.3, when = 0, slide = 1, attack = 0.002 } = {}) {
+  if (!ctx) return;
+  const t = ctx.currentTime + when;
+  const o = ctx.createOscillator(); o.type = type;
+  o.frequency.setValueAtTime(freq, t);
+  if (slide !== 1) o.frequency.exponentialRampToValueAtTime(freq * slide, t + dur);
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(gain, t + attack);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g); g.connect(master); o.start(t); o.stop(t + dur + 0.05);
+}
+
+export const sfx = {
+  swing(weight = 1) {   // whoosh, heavier = lower and longer
+    noise(0.18 + 0.12 * weight, { f0: 2400 / weight, f1: 500 / weight, q: 1.4, gain: 0.25 + 0.1 * weight, attack: 0.04 });
+  },
+  hitFlesh(weight = 1) {  // ash-flesh impact: thump plus crunch
+    tone(90 / weight, 0.16, { type: 'sine', gain: 0.5, slide: 0.5 });
+    noise(0.12, { type: 'lowpass', f0: 1800, f1: 300, gain: 0.5 });
+    noise(0.25, { type: 'highpass', f0: 3000, f1: 2000, gain: 0.08, when: 0.02 });
+  },
+  block() {
+    tone(420, 0.25, { type: 'triangle', gain: 0.18 }); tone(630, 0.2, { type: 'square', gain: 0.05 });
+    noise(0.1, { f0: 3000, f1: 1500, q: 2, gain: 0.3 });
+  },
+  parry(perfect) {     // bright ringing clang
+    const base = perfect ? 980 : 760;
+    [1, 2.76, 5.4, 8.9].forEach((m, i) => tone(base * m, perfect ? 1.1 : 0.6, { type: 'sine', gain: 0.22 / (i + 1) }));
+    noise(0.08, { f0: 6000, f1: 3000, q: 1, gain: 0.5 });
+    tone(140, 0.2, { gain: 0.35, slide: 0.6 });
+  },
+  playerHurt() { tone(160, 0.25, { type: 'sawtooth', gain: 0.12, slide: 0.5 }); noise(0.2, { type: 'lowpass', f0: 900, f1: 200, gain: 0.45 }); },
+  dodge() { noise(0.25, { type: 'lowpass', f0: 700, f1: 200, gain: 0.25, attack: 0.03 }); },
+  postureBreak() { tone(220, 0.6, { type: 'triangle', gain: 0.3, slide: 0.5 }); noise(0.5, { type: 'lowpass', f0: 2500, f1: 200, gain: 0.4 }); },
+  finisher() { tone(60, 0.8, { gain: 0.6, slide: 0.5 }); noise(0.6, { type: 'lowpass', f0: 3000, f1: 100, gain: 0.6 }); },
+  telegraph() { tone(300, 0.35, { type: 'sawtooth', gain: 0.07, slide: 1.8 }); tone(310, 0.35, { type: 'sawtooth', gain: 0.07, slide: 1.8 }); },
+  flame() { noise(0.9, { type: 'lowpass', f0: 400, f1: 4000, gain: 0.55, attack: 0.05 }); tone(70, 0.9, { gain: 0.5, slide: 0.6 }); },
+  heal() { [523, 659, 784].forEach((f, i) => tone(f, 0.6, { gain: 0.08, when: i * 0.08 })); },
+  step(heavy = false) { noise(0.08, { type: 'lowpass', f0: heavy ? 300 : 600, f1: 100, gain: heavy ? 0.5 : 0.12 }); },
+  slam() { tone(45, 1.0, { gain: 0.7, slide: 0.6 }); noise(0.8, { type: 'lowpass', f0: 1500, f1: 60, gain: 0.7 }); },
+  bossRoar() { tone(70, 1.6, { type: 'sawtooth', gain: 0.15, slide: 0.7, attack: 0.2 }); noise(1.6, { type: 'bandpass', f0: 300, f1: 120, q: 3, gain: 0.4, attack: 0.2 }); },
+  shrine() { [392, 494, 587, 784].forEach((f, i) => tone(f, 1.4, { gain: 0.07, when: i * 0.12, attack: 0.05 })); },
+  death() { tone(110, 2.0, { type: 'triangle', gain: 0.25, slide: 0.5, attack: 0.1 }); },
+  crumble() { noise(0.6, { type: 'lowpass', f0: 1200, f1: 100, gain: 0.35, attack: 0.02 }); },
+};
+
+function startAmbience() {
+  // Low wind and a distant drone; very quiet so combat sounds stay readable.
+  const src = ctx.createBufferSource(); src.buffer = noiseBuf; src.loop = true;
+  const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 320; f.Q.value = 0.6;
+  const g = ctx.createGain(); g.gain.value = 0.05;
+  const lfo = ctx.createOscillator(); lfo.frequency.value = 0.08;
+  const lg = ctx.createGain(); lg.gain.value = 180;
+  lfo.connect(lg); lg.connect(f.frequency); lfo.start();
+  src.connect(f); f.connect(g); g.connect(master); src.start();
+  const drone = ctx.createOscillator(); drone.type = 'sine'; drone.frequency.value = 55;
+  const dg = ctx.createGain(); dg.gain.value = 0.03;
+  drone.connect(dg); dg.connect(master); drone.start();
+  ambience = { g, dg };
+}
+
+export function setTension(level) {   // 0 calm .. 1 boss
+  if (!ambience || !ctx) return;
+  ambience.dg.gain.setTargetAtTime(0.03 + level * 0.06, ctx.currentTime, 1.5);
+}

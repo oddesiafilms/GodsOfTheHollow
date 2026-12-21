@@ -1,0 +1,430 @@
+// Enemies: shared behaviour plus the Hollowed Footman, the Ash Hound and the Hollow Warden.
+import * as THREE from 'three';
+import { buildHumanoid, buildHound, Animator, mat } from './rig.js';
+import { CLIPS, HOUND_CLIPS, P, humanoidLoco, houndLoco } from './anims.js';
+import { RULES, yawTo, angleDiff, turnToward, flatDist, inArc, facingAttacker } from './combat.js';
+import { sfx } from './audio.js';
+
+const RED = new THREE.Color(1, 0.15, 0.08);
+
+class Enemy {
+  constructor(game, spawn) {
+    this.game = game; this.spawn = spawn;
+    this.radius = 0.45; this.solid = true; this.hittable = true; this.reachBonus = 1;
+    this.alive = true; this.time = 0;
+  }
+  init(rig, clips) {
+    this.rig = rig; this.anim = new Animator(rig); this.clips = clips;
+    this.root = rig.root; this.game.scene.add(this.root);
+    if (rig.weapon) this.trail = this.game.fx.trail(0xff9a70);
+    this.reset();
+  }
+  reset() {
+    const s = this.spawn;
+    this.pos = new THREE.Vector3(s.x, 0, s.z); this.yaw = s.yaw ?? 0; this.vel = new THREE.Vector3();
+    this.hp = this.maxHp; this.post = 0; this.lastHit = -9; this.alive = true; this.hittable = true; this.solid = true;
+    this.state = 'idle'; this.t = 0; this.cur = null; this.cool = 0; this.phase = Math.random() * 6; this.circleDir = Math.random() < 0.5 ? 1 : -1;
+    this.root.visible = true; this.root.scale.setScalar(1); this.root.position.copy(this.pos);
+    this.aggro = false; this.deathT = 0; this.anim.stop(0);
+    if (this.trail) this.trail.active = false;
+    this.setGlow(false);
+  }
+  get hp01() { return this.hp / this.maxHp; }
+  hitPoint() { return this.pos.clone().setY(this.rig.height * 0.62); }
+  get player() { return this.game.player; }
+  distP() { return flatDist(this.pos, this.player.pos); }
+
+  setState(s, clip = null, opts = {}) {
+    this.state = s; this.t = 0;
+    if (clip) this.anim.play(this.clips[clip], opts);
+    if (this.trail) this.trail.active = false;
+  }
+
+  update(dt) {
+    this.time += dt; this.t += dt;
+    if (this.state === 'gone') return;
+    if (this.state === 'dead') return this.stDead(dt);
+    if (this.time - this.lastHit > RULES.postureRegenDelay && this.state !== 'broken' && this.state !== 'finished')
+      this.post = Math.max(0, this.post - this.postRegen * dt);
+    this.think(dt);
+    this.pos.addScaledVector(this.vel, dt);
+    // separation from other enemies
+    for (const o of this.game.enemies) if (o !== this && o.alive && o.solid) {
+      const dx = this.pos.x - o.pos.x, dz = this.pos.z - o.pos.z, d = Math.hypot(dx, dz), m = this.radius + o.radius;
+      if (d < m && d > 0.001) { this.pos.x += dx / d * (m - d) * 0.5; this.pos.z += dz / d * (m - d) * 0.5; }
+    }
+    this.game.world.clamp(this.pos, this.radius);
+    this.root.position.copy(this.pos); this.root.rotation.y = this.yaw;
+    if (this.trail && this.rig.weapon) {
+      this.trail._base = this.rig.weapon.userData.base.getWorldPosition(this.trail._base || new THREE.Vector3());
+      this.trail._tip = this.rig.weapon.userData.tip.getWorldPosition(this.trail._tip || new THREE.Vector3());
+    }
+  }
+
+  // ---------- movement helpers ----------
+  locoBase(dt, speed01) { return humanoidLoco(this.phase, speed01, this.stance || P.ready, null, this.time); }
+  moveAnim(dt) {
+    const sp = Math.hypot(this.vel.x, this.vel.z);
+    this.phase += dt * (3.5 + sp * 1.5);
+    this.anim.update(dt, this.locoBase(dt, sp / this.runSpeed));
+  }
+  steer(dt, vx, vz, speed) {
+    const l = Math.hypot(vx, vz) || 1, k = 1 - Math.exp(-dt * 8);
+    this.vel.x += (vx / l * speed - this.vel.x) * k; this.vel.z += (vz / l * speed - this.vel.z) * k;
+  }
+  brake(dt, k = 8) { const f = Math.exp(-dt * k); this.vel.x *= f; this.vel.z *= f; }
+  face(dt, rate) { this.yaw = turnToward(this.yaw, yawTo(this.pos, this.player.pos), rate * dt); }
+  approach(dt, speed) { const p = this.player.pos; this.steer(dt, p.x - this.pos.x, p.z - this.pos.z, speed); this.face(dt, 6); }
+  circle(dt, dist, speed) {
+    const p = this.player.pos, dx = this.pos.x - p.x, dz = this.pos.z - p.z, d = Math.hypot(dx, dz) || 1;
+    const tx = -dz / d * this.circleDir, tz = dx / d * this.circleDir;       // tangent
+    const rx = dx / d * (dist - d) * 0.8, rz = dz / d * (dist - d) * 0.8;   // pull to the ring
+    this.steer(dt, tx + rx, tz + rz, speed); this.face(dt, 6);
+    if (Math.random() < dt * 0.25) this.circleDir *= -1;
+  }
+
+  // ---------- attacks ----------
+  beginAttack(name) {
+    const a = this.attacks[name];
+    this.cur = { ...a, name }; this.hitDone = false; this.tele = false; this.swung = false; this.shocked = false;
+    this.setState('attack', a.clip, { blend: 0.12, speed: a.wind * this.speedMul });
+    this.atkYaw = this.yaw;
+  }
+  stAttack(dt) {
+    const a = this.cur, ct = this.anim.t;
+    if (ct >= a.active[0] - 0.02) this.anim.speed = a.speed * this.speedMul;
+    const realToActive = (a.active[0] - ct) / (a.wind * this.speedMul);
+    if (ct < a.active[0]) this.face(dt, a.track ?? 3.5);
+    if (a.red && !this.tele && realToActive < 0.55) { this.tele = true; this.telegraph(); }
+    if (!this.swung && ct >= a.active[0] - 0.03) { this.swung = true; sfx.swing(this.swingWeight || 1); }
+    // lunge during the strike
+    const l0 = a.active[0] - 0.06, l1 = a.active[1];
+    if (ct >= l0 && ct <= l1 && a.lunge) {
+      const dur = (l1 - l0) / (a.speed * this.speedMul);
+      let step = a.lunge / dur;
+      const stop = flatDist(this.pos, this.player.pos) - (this.radius + this.player.radius + 0.3);
+      if (!a.leap) step = Math.min(step, Math.max(0, stop) / dur);
+      this.vel.set(Math.sin(this.yaw) * step, 0, Math.cos(this.yaw) * step);
+    } else this.brake(dt, 10);
+    if (this.trail) this.trail.active = ct >= a.active[0] - 0.03 && ct <= a.active[1] + 0.02;
+    if (ct >= a.active[0] && ct <= a.active[1] && !this.hitDone) {
+      if (a.shock && !this.shocked) { this.shocked = true; this.doShock(a); }
+      else if (!a.shock && inArc(this.pos, this.yaw, this.player.pos, a.range, a.arc, this.player.radius)) {
+        this.hitDone = true;
+        const dir = new THREE.Vector3(this.player.pos.x - this.pos.x, 0, this.player.pos.z - this.pos.z).normalize();
+        const res = this.player.receive({ from: this, dmg: a.dmg, post: a.post, dir, weight: a.weight || 1, unblockable: !!a.red, knock: a.knock });
+        if (this.state !== 'attack') return;   // got parried into recoil
+        if (res === 'hit' || res === 'killed') this.onLanded(a);
+      }
+    }
+    if (ct >= this.clips[a.clip].dur * 0.9) this.endAttack(a);
+  }
+  endAttack(a) {
+    if (a.next && Math.random() < (a.nextChance ?? 1) && this.distP() < (this.attacks[a.next].range + 2.5)) return this.beginAttack(a.next);
+    this.setState('recover'); this.cool = this.recoverTime();
+    this.anim.stop(0.25);
+  }
+  recoverTime() { return 0.6 + Math.random() * 0.6; }
+  onLanded() { }
+  doShock(a) {
+    const g = this.game;
+    const c = this.pos.clone().add(new THREE.Vector3(Math.sin(this.yaw), 0, Math.cos(this.yaw)).multiplyScalar(a.shockAt || 2.5));
+    g.fx.ring(c, a.shock, 0.5, 0xff6a30, 0.6); g.fx.ashBurst(c.clone().setY(0.3), 60, undefined, 6); g.fx.addShake(0.9); sfx.slam();
+    if (flatDist(c, this.player.pos) < a.shock + this.player.radius) {
+      const dir = new THREE.Vector3(this.player.pos.x - c.x, 0, this.player.pos.z - c.z).normalize();
+      this.player.receive({ from: this, dmg: a.dmg, post: a.post, dir, weight: 2.6, unblockable: true, knock: 7 });
+    }
+    this.hitDone = true;
+  }
+  telegraph() {
+    sfx.telegraph();
+    const tip = this.rig.weapon ? this.rig.weapon.userData.tip.getWorldPosition(new THREE.Vector3()) : this.hitPoint();
+    this.game.fx.flash(tip, 2.4 * (this.rig.scale || 1), 0.45, 0xff2a10);
+    this.setGlow(true); setTimeout(() => this.setGlow(false), 700);
+  }
+  setGlow(on) {
+    if (!this.glowMats) {
+      this.glowMats = [];
+      this.root.traverse(o => { if (o.isMesh && o.material && o.material.isMeshStandardMaterial && o.material.metalness > 0.85) {
+        o.material = o.material.clone(); this.glowMats.push(o.material); } });
+    }
+    for (const m of this.glowMats) { m.emissive.copy(on ? RED : (this.baseGlow || new THREE.Color(0, 0, 0))); m.emissiveIntensity = on ? 2.5 : 1; }
+  }
+
+  // ---------- receiving ----------
+  receive(hit) {
+    if (!this.alive || !this.hittable || this.state === 'finished' || this.state === 'dead') return 'none';
+    const D = this.game.diff;
+    this.lastHit = this.time; this.aggro = true;
+    if (this.state === 'block' && !hit.unblockable && facingAttacker(this, hit.from.pos)) {
+      this.post += hit.post * (hit.heavy ? 1.6 : 0.8) * D.enemyPosture;
+      if (this.post >= this.maxPost) { this.breakPosture(); return 'broken'; }
+      this.anim.play(CLIPS.blockHit, { blend: 0.03 }); this.t = Math.min(this.t, 0.3);
+      return 'blocked';
+    }
+    const brokenBonus = this.state === 'broken' ? 1.4 : 1;
+    this.hp -= hit.dmg * brokenBonus;
+    if (this.state !== 'broken') this.post += hit.post * D.enemyPosture;
+    if (this.hp <= 0) { this.die(); return 'killed'; }
+    if (this.post >= this.maxPost && this.state !== 'broken') { this.breakPosture(); return 'broken'; }
+    if (this.state !== 'broken') this.flinch(hit);
+    return 'hit';
+  }
+  flinch(hit) {
+    // light enemies are interrupted by hits unless they're already mid-swing
+    const mid = this.state === 'attack' && this.anim.t >= this.cur.active[0];
+    if (mid && !hit.heavy && !hit.knock) return;
+    this.setState('hurt', this.hurtClip || 'hurt', { blend: 0.03 });
+    const k = hit.knock || (hit.heavy ? 3.5 : 1.6);
+    this.vel.set(hit.dir.x * k, 0, hit.dir.z * k);
+    this.game.tokens.release(this);
+  }
+  onParried(perfect, hit) {
+    this.post += (this.cur?.post || 20) * (perfect ? 2.0 : 1.1) * this.game.diff.enemyPosture;
+    this.lastHit = this.time;
+    if (this.post >= this.maxPost) { this.breakPosture(); return; }
+    if (this.recoilsOn(perfect)) {
+      this.setState('recoil', 'blockHit', { blend: 0.03 });
+      this.vel.set(-hit.dir.x * 2.5, 0, -hit.dir.z * 2.5); this.recoilT = perfect ? 0.85 : 0.5;
+      this.game.tokens.release(this);
+    }
+  }
+  recoilsOn() { return true; }
+  breakPosture() {
+    this.post = this.maxPost; this.setState('broken', this.brokenClip || 'kneelBroken', { blend: 0.05 });
+    this.vel.set(0, 0, 0); this.game.tokens.release(this);
+    sfx.postureBreak(); this.game.fx.flash(this.hitPoint(), 2.2, 0.35, 0xffd27a);
+  }
+  stBroken(dt) {
+    this.brake(dt, 6); this.anim.update(dt, P.ready);
+    if (this.t > 2.6) { this.post = this.maxPost * 0.45; this.setState('recover', 'getUp', { blend: 0.1 }); this.cool = 0.9; }
+  }
+  beginFinished(player) { this.setState('finished'); this.vel.set(0, 0, 0); this.yaw = yawTo(this.pos, player.pos); }
+  finisherHit() { this.hp = 0; this.die(); }
+  die() {
+    this.alive = false; this.hittable = false; this.solid = false; this.state = 'dead'; this.t = 0;
+    this.anim.play(this.clips[this.deathClip || 'death'], { blend: 0.05 });
+    this.game.tokens.release(this); this.game.onEnemyDeath(this);
+  }
+  stDead(dt) {
+    this.anim.update(dt, P.ready); this.brake(dt, 6);
+    this.pos.addScaledVector(this.vel, dt); this.root.position.copy(this.pos);
+    if (this.t > 1.1) {   // crumble to ash
+      const u = Math.min(1, (this.t - 1.1) / 0.9);
+      this.root.scale.set(1 + u * 0.1, 1 - u * 0.95, 1 + u * 0.1);
+      if (Math.random() < 0.7) this.game.fx.ashBurst(this.pos.clone().setY(0.4 + Math.random() * this.rig.height * (1 - u)), 3, undefined, 1.2);
+      if (!this.crumbled) { this.crumbled = true; sfx.crumble(); }
+      if (u >= 1) { this.root.visible = false; this.state = 'gone'; }
+    }
+  }
+}
+
+// ======================= Hollowed Footman =======================
+export class Footman extends Enemy {
+  constructor(game, spawn) {
+    super(game, spawn);
+    this.maxHp = 95; this.maxPost = 70; this.postRegen = 9; this.runSpeed = 3.6; this.speedMul = 1;
+    this.attacks = {
+      slash: { clip: 'light1', wind: 0.3, speed: 0.95, active: [0.15, 0.25], dmg: 24, post: 20, range: 2.3, arc: 110, lunge: 1.4, track: 3.5, next: 'back', nextChance: 0.45 },
+      back: { clip: 'light2', wind: 0.42, speed: 0.95, active: [0.14, 0.24], dmg: 22, post: 18, range: 2.3, arc: 110, lunge: 1.0, track: 2.5 },
+      thrust: { clip: 'light4', wind: 0.38, speed: 0.95, active: [0.26, 0.38], dmg: 28, post: 22, range: 2.9, arc: 35, lunge: 2.4, track: 3 },
+      overhead: { clip: 'light3', wind: 0.3, speed: 0.9, active: [0.22, 0.32], dmg: 32, post: 26, range: 2.4, arc: 60, lunge: 1.2, track: 2.5, weight: 1.5 },
+    };
+    this.init(buildHumanoid({ armor: 0x4a4540, cloth: 0x332a22, under: 0x231d19, trim: 0x5a4a32, helm: spawn.hood ? 'hood' : 'knight', weapon: 'rusty', shield: true, eyes: 0xff7a2a, capeColor: 0x2c241f, cape: !spawn.hood }), CLIPS);
+    this.stance = P.ready;
+  }
+  think(dt) {
+    const p = this.player, d = this.distP();
+    switch (this.state) {
+      case 'idle':
+        this.brake(dt); this.anim.update(dt, this.spawn.kneel ? P.kneel : P.relaxed);
+        if (d < 15 || this.aggro) { this.aggro = true; this.setState('chase'); this.anim.stop(0.4); }
+        break;
+      case 'chase': case 'circle': {
+        if (!p.alive) { this.brake(dt); this.moveAnim(dt); break; }
+        // react to the player's swings by raising the shield
+        if (p.state === 'attack' && d < 3.2 && Math.random() < dt * 4 && this.cool <= 0) {
+          if (Math.random() < 0.42) { this.setState('block', 'block', { blend: 0.08 }); this.blockT = 0.6 + Math.random() * 0.6; break; }
+          this.cool = 0.4;
+        }
+        this.cool -= dt;
+        const has = this.game.tokens.request(this);
+        if (has && d > 2.0) this.approach(dt, d > 6 ? this.runSpeed : 2.4);
+        else if (has) {
+          this.brake(dt); this.face(dt, 6);
+          if (this.cool <= 0) { const r = Math.random(); this.beginAttack(r < 0.45 ? 'slash' : r < 0.7 ? 'thrust' : 'overhead'); break; }
+        } else this.circle(dt, 4.6, 2.0);
+        this.moveAnim(dt);
+        break;
+      }
+      case 'attack': this.stAttack(dt); this.anim.update(dt, this.locoBase(dt, 0)); break;
+      case 'block':
+        this.brake(dt); this.face(dt, 5); this.anim.update(dt, this.locoBase(dt, 0));
+        if (this.t > this.blockT) { this.setState('chase'); this.anim.stop(0.15); this.cool = 0.25; }
+        break;
+      case 'recover':
+        this.cool -= dt; this.face(dt, 3);
+        if (this.t < 0.5) this.brake(dt); else this.steer(dt, this.pos.x - p.pos.x, this.pos.z - p.pos.z, 1.4);   // back off a little
+        this.moveAnim(dt);
+        if (this.cool <= 0) { this.game.tokens.release(this); this.setState('chase'); this.cool = 0.4 + Math.random() * 0.8; }
+        break;
+      case 'hurt': this.brake(dt, 6); this.anim.update(dt, this.locoBase(dt, 0)); if (this.t > 0.42) { this.setState('chase'); this.cool = 0.3; } break;
+      case 'recoil': this.brake(dt, 6); this.anim.update(dt, this.locoBase(dt, 0)); if (this.t > this.recoilT) { this.setState('chase'); this.anim.stop(0.2); this.cool = 0.5; } break;
+      case 'broken': this.stBroken(dt); break;
+      case 'finished': this.anim.update(dt, P.kneel); break;
+    }
+  }
+}
+
+// ======================= Ash Hound =======================
+export class Hound extends Enemy {
+  constructor(game, spawn) {
+    super(game, spawn);
+    this.maxHp = 60; this.maxPost = 40; this.postRegen = 10; this.runSpeed = 6.5; this.speedMul = 1; this.radius = 0.5;
+    this.hurtClip = 'hurt'; this.brokenClip = 'stagger'; this.deathClip = 'death';
+    this.attacks = {
+      bite: { clip: 'bite', wind: 0.72, speed: 1.1, active: [0.37, 0.48], dmg: 18, post: 12, range: 1.9, arc: 80, lunge: 2.2, track: 5, next: 'bite', nextChance: 0.3 },
+      pounce: { clip: 'pounce', wind: 0.7, speed: 1.0, active: [0.68, 0.95], dmg: 30, post: 20, range: 1.9, arc: 90, lunge: 6.0, leap: true, red: true, track: 4, weight: 1.6 },
+    };
+    this.init(buildHound({ scale: 1.1 }), HOUND_CLIPS);
+  }
+  locoBase(dt, s) { return houndLoco(this.phase, s, this.time); }
+  moveAnim(dt) { const sp = Math.hypot(this.vel.x, this.vel.z); this.phase += dt * (4 + sp * 1.6); this.anim.update(dt, this.locoBase(dt, sp / this.runSpeed)); }
+  stBroken(dt) {
+    this.brake(dt, 6); this.anim.update(dt, this.locoBase(dt, 0));
+    if (this.t > 2.4) { this.post = this.maxPost * 0.4; this.setState('chase'); this.anim.stop(0.3); this.cool = 0.6; }
+  }
+  think(dt) {
+    const p = this.player, d = this.distP();
+    switch (this.state) {
+      case 'idle':
+        this.brake(dt); this.anim.update(dt, this.locoBase(dt, 0));
+        if (d < 17 || this.aggro) { this.aggro = true; this.setState('howl', 'howl', { blend: 0.1 }); }
+        break;
+      case 'howl': this.brake(dt); this.face(dt, 4); this.anim.update(dt, this.locoBase(dt, 0)); if (this.t > 1.1) { this.setState('chase'); this.anim.stop(0.2); this.cool = Math.random(); } break;
+      case 'chase': {
+        if (!p.alive) { this.brake(dt); this.moveAnim(dt); break; }
+        this.cool -= dt;
+        const has = this.game.tokens.request(this);
+        if (has && this.cool <= 0 && d > 3.8 && d < 6.5 && Math.random() < dt * 1.4) { this.beginAttack('pounce'); break; }
+        if (has && d < 2.2 && this.cool <= 0) { this.brake(dt); this.beginAttack('bite'); break; }
+        if (has && d > 2.0) this.approach(dt, d > 7 ? this.runSpeed : 4.2);
+        else this.circle(dt, has ? 3 : 5.5, 4.2);
+        this.moveAnim(dt);
+        break;
+      }
+      case 'attack': this.stAttack(dt); this.anim.update(dt, this.locoBase(dt, 0)); break;
+      case 'recover':
+        this.cool -= dt; this.steer(dt, this.pos.x - p.pos.x, this.pos.z - p.pos.z, 3.5); this.face(dt, 4); this.moveAnim(dt);
+        if (this.cool <= 0) { this.game.tokens.release(this); this.setState('chase'); this.cool = 0.6 + Math.random(); }
+        break;
+      case 'hurt': this.brake(dt, 5); this.anim.update(dt, this.locoBase(dt, 0)); if (this.t > 0.38) { this.setState('chase'); this.cool = 0.4; } break;
+      case 'recoil': this.brake(dt, 5); this.anim.update(dt, this.locoBase(dt, 0)); if (this.t > this.recoilT) { this.setState('chase'); this.anim.stop(0.2); this.cool = 0.6; } break;
+      case 'broken': this.stBroken(dt); break;
+      case 'finished': this.anim.update(dt, this.locoBase(dt, 0)); break;
+    }
+  }
+  recoverTime() { return 0.7 + Math.random() * 0.7; }
+}
+
+// ======================= The Hollow Warden =======================
+// The last captain of the causeway. He still holds the bridge under an order no one ever revoked.
+export class Warden extends Enemy {
+  constructor(game, spawn) {
+    super(game, spawn);
+    this.isBoss = true;
+    this.maxHp = 1500; this.maxPost = 260; this.postRegen = 12; this.runSpeed = 4.6; this.speedMul = 1; this.radius = 0.95;
+    this.name = 'The Hollow Warden'; this.title = 'Last Captain of the Causeway';
+    this.swingWeight = 2.2;
+    const A = this.attacks = {
+      cleave: { clip: 'light1', wind: 0.26, speed: 0.78, active: [0.15, 0.26], dmg: 42, post: 30, range: 4.3, arc: 130, lunge: 2.2, track: 2.4, weight: 2, next: 'back', nextChance: 0.7 },
+      back: { clip: 'light2', wind: 0.4, speed: 0.78, active: [0.14, 0.25], dmg: 40, post: 28, range: 4.3, arc: 130, lunge: 1.6, track: 2.0, weight: 2, next: 'slam', nextChance: 0.45 },
+      slam: { clip: 'light3', wind: 0.28, speed: 0.72, active: [0.22, 0.33], dmg: 56, post: 42, range: 4.4, arc: 60, lunge: 1.4, track: 1.8, weight: 2.6, final: true },
+      thrust: { clip: 'light4', wind: 0.3, speed: 0.72, active: [0.26, 0.4], dmg: 46, post: 34, range: 5.8, arc: 30, lunge: 5.0, track: 2.6, weight: 2.2, final: true },
+      sweep: { clip: 'sweep', wind: 0.27, speed: 0.78, active: [0.24, 0.4], dmg: 50, post: 30, range: 4.7, arc: 250, lunge: 0.8, track: 2.2, red: true, weight: 2.4, final: true },
+      // phase two
+      delayed: { clip: 'light3', wind: 0.13, speed: 0.85, active: [0.22, 0.33], dmg: 58, post: 44, range: 4.4, arc: 60, lunge: 1.6, track: 2.2, weight: 2.6, final: true },
+      quake: { clip: 'light3', wind: 0.26, speed: 0.7, active: [0.22, 0.31], dmg: 50, post: 40, shock: 6.2, shockAt: 2.6, red: true, track: 1.6, weight: 2.8, final: true },
+      c1: { clip: 'light1', wind: 0.28, speed: 0.85, active: [0.15, 0.26], dmg: 40, post: 28, range: 4.3, arc: 130, lunge: 2.0, track: 2.4, weight: 2, next: 'c2' },
+      c2: { clip: 'light2', wind: 0.4, speed: 0.85, active: [0.14, 0.25], dmg: 40, post: 28, range: 4.3, arc: 130, lunge: 1.6, track: 2.2, weight: 2, next: 'c3' },
+      c3: { clip: 'light1', wind: 0.4, speed: 0.85, active: [0.15, 0.26], dmg: 40, post: 28, range: 4.3, arc: 130, lunge: 1.6, track: 2.2, weight: 2, next: 'c4' },
+      c4: { clip: 'light4', wind: 0.32, speed: 0.75, active: [0.26, 0.4], dmg: 48, post: 36, range: 5.8, arc: 30, lunge: 4.2, track: 2.4, weight: 2.3, final: true },
+    };
+    this.init(buildHumanoid({ scale: 1.75, bulk: 1.25, armor: 0x47413c, cloth: 0x2a1c17, under: 0x1c1512, trim: 0x8a6a34, helm: 'warden', weapon: 'greatsword', eyes: 0xff8a3a, capeColor: 0x3a1410 }), CLIPS);
+    this.stance = P.ready; this.reachBonus = 1.25;
+  }
+  reset() { super.reset(); this.phase2 = false; this.speedMul = 1; this.baseGlow = new THREE.Color(0, 0, 0); this.state = 'dormant'; this.sinceRest = 0; this.chain = 0; this.dormantPose(); }
+  dormantPose() { this.anim.apply(P.kneel); }
+  recoilsOn(perfect) { return perfect && (this.cur?.final || Math.random() < 0.3); }
+  flinch(hit) {
+    // the Warden only staggers from heavy, charged blows during his recovery
+    if (hit.heavy && (this.state === 'recover' || this.state === 'chase') && Math.random() < 0.5) {
+      this.setState('hurt', 'hurt', { blend: 0.04 }); this.vel.set(hit.dir.x * 1.5, 0, hit.dir.z * 1.5);
+    }
+  }
+  finisherHit() {
+    this.hp -= this.maxHp * 0.2;
+    this.post = 0;
+    if (this.hp <= 0) { this.hp = 0; this.die(); return; }
+    this.setState('recover', 'getUp', { blend: 0.15 }); this.cool = 1.2;
+  }
+  recoverTime() { return (this.phase2 ? 0.55 : 0.85) + Math.random() * 0.6; }
+  pick(d) {
+    const r = Math.random();
+    if (this.phase2) {
+      if (d > 6.5) return r < 0.6 ? 'thrust' : 'quake';
+      if (d < 3) return r < 0.4 ? 'sweep' : r < 0.7 ? 'quake' : 'c1';
+      return r < 0.3 ? 'c1' : r < 0.5 ? 'delayed' : r < 0.7 ? 'cleave' : r < 0.85 ? 'sweep' : 'quake';
+    }
+    if (d > 6.5) return 'thrust';
+    if (d < 2.8) return r < 0.5 ? 'sweep' : 'cleave';
+    return r < 0.55 ? 'cleave' : r < 0.75 ? 'slam' : r < 0.88 ? 'thrust' : 'sweep';
+  }
+  think(dt) {
+    const p = this.player, d = this.distP();
+    switch (this.state) {
+      case 'dormant': this.dormantPose(); this.brake(dt); break;
+      case 'rise': this.brake(dt); this.anim.update(dt, P.ready); if (this.t > 1.0 && !this._roared) { this._roared = true; this.anim.play(CLIPS.roar, { blend: 0.2 }); sfx.bossRoar(); this.game.fx.addShake(0.6); } if (this.t > 2.9) { this.setState('chase'); this.anim.stop(0.3); this.cool = 0.6; } break;
+      case 'roar':
+        this.brake(dt); this.anim.update(dt, P.ready);
+        if (this.t > 0.5 && !this._p2fx) { this._p2fx = true; this.game.onBossPhase2(this); }
+        if (this.t > 1.9) { this.setState('chase'); this.anim.stop(0.3); this.cool = 0.3; this.hittable = true; }
+        break;
+      case 'chase': {
+        if (!p.alive) { this.brake(dt); this.moveAnim(dt); break; }
+        if (!this.phase2 && this.hp01 <= 0.5) { this.phase2 = true; this.setState('roar', 'roar', { blend: 0.15 }); sfx.bossRoar(); this.hittable = false; break; }
+        this.cool -= dt;
+        const want = this.cool <= 0 ? this.pick(d) : null;
+        const rng = want ? (this.attacks[want].range || this.attacks[want].shockAt + 2) : 5;
+        if (want && d < rng + 0.3) { this.beginAttack(want); break; }
+        if (d > 3.4) this.approach(dt, d > 9 ? this.runSpeed : 2.4 * this.speedMul);
+        else { this.circle(dt, 3.6, 1.6); }
+        this.moveAnim(dt);
+        if (Math.random() < dt * 0.5 && d < 2.0 && this.cool <= 0) this.beginAttack('sweep');
+        break;
+      }
+      case 'attack': this.stAttack(dt); this.anim.update(dt, this.locoBase(dt, 0)); break;
+      case 'recover':
+        this.cool -= dt; this.brake(dt); this.face(dt, 1.5); this.moveAnim(dt);
+        if (this.cool <= 0) { this.setState('chase'); this.cool = 0; }
+        break;
+      case 'hurt': this.brake(dt, 5); this.anim.update(dt, this.locoBase(dt, 0)); if (this.t > 0.5) { this.setState('chase'); this.cool = 0.2; } break;
+      case 'recoil': this.brake(dt, 5); this.anim.update(dt, this.locoBase(dt, 0)); if (this.t > this.recoilT) { this.setState('recover'); this.cool = 0.4; } break;
+      case 'broken': this.stBroken(dt); break;
+      case 'finished': this.anim.update(dt, P.kneel); break;
+    }
+  }
+  stBroken(dt) {
+    this.brake(dt, 6); this.anim.update(dt, P.ready);
+    if (this.t > 3.0) { this.post = this.maxPost * 0.5; this.setState('recover', 'getUp', { blend: 0.15 }); this.cool = 0.8; }
+  }
+  awaken() { this.state = 'rise'; this.t = 0; this._roared = false; this.anim.play(CLIPS.getUp, { blend: 0.3, speed: 0.6 }); this.aggro = true; }
+  enterPhase2Visuals() {
+    this.speedMul = 1.18; this.baseGlow = new THREE.Color(0.9, 0.3, 0.05);
+    // the greatsword catches fire
+    const w = this.rig.weapon;
+    w.traverse(o => { if (o.isMesh && o.material.metalness > 0.85) { o.material = o.material.clone(); o.material.emissive = new THREE.Color(1, 0.35, 0.05); o.material.emissiveIntensity = 1.6; } });
+    this.glowMats = null; this.setGlow(false);
+    this.trail.mat.uniforms.color.value.set(0xff6a20);
+  }
+}

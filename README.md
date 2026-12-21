@@ -1,1 +1,34 @@
-# GodsOfTheHollow
+# Gods of the Hollow
+
+A dark-fantasy action RPG prototype. **Stage 1: the Causeway of Ash.**
+
+Play in the browser: https://oddesiafilms.github.io/godsofthehollow/
+
+## What's in Stage 1
+- The Kingdom of Ash causeway: a ruined bridge over an abyss, ash and embers, two shrines
+- The full sword system: 4-hit combo, charged heavy, directional attacks while locked on, block, parry and perfect parry, dodge roll, stamina, posture breaks and finishers, the Flame burst, healing flasks
+- Enemies: Hollowed Footmen (shield blocks), Ash Hounds (unblockable pounce), and the Hollow Warden boss with two phases
+- Touch controls, Bluetooth controller and keyboard
+
+Characters are stand-in shapes; Stage 2 replaces them with Tripo models.
+
+## Controls
+| Action | Touch | Controller | Keyboard |
+| --- | --- | --- | --- |
+| Move / look | left side / drag right side | sticks | WASD / mouse drag |
+| Attack (hold = heavy) | ATTACK | RB / RT | J or left click |
+| Guard (tap = parry) | GUARD | LB / LT | K or right click |
+| Dodge | DODGE | B / A | Space |
+| Flame | FLAME | Y | F |
+| Lock on | LOCK | R3 | L |
+| Heal | HEAL | X | R |
+| Rest at shrine | REST | D-pad up | E |
+
+## Code layout
+`js/main.js` game flow and camera · `js/player.js` sword system · `js/enemies.js` enemy AI and the Warden ·
+`js/combat.js` parry windows and difficulty · `js/rig.js` + `js/anims.js` stand-in characters and animation ·
+`js/world.js` the causeway · `js/fx.js` effects · `js/audio.js` synthesized sound · `js/hud.js` interface
+
+Test URL options: `?nocap` skips the opening lines, `?boss` starts at the second shrine, `?touch` forces touch controls.
+
+Three.js (MIT) is bundled in `vendor/three`.

@@ -1,0 +1,393 @@
+// Gods of the Hollow · Stage 1 prototype: The Causeway of Ash
+import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { Input } from './input.js';
+import { World, LAYOUT } from './world.js';
+import { FX } from './fx.js';
+import { Player } from './player.js';
+import { Footman, Hound, Warden } from './enemies.js';
+import { Tokens, DIFFICULTY, yawTo, flatDist, angleDiff } from './combat.js';
+import { HUD } from './hud.js';
+import { initAudio, sfx, setSound, soundOn, setTension } from './audio.js';
+
+const Q = new URLSearchParams(location.search);
+const store = { get(k, d) { try { return localStorage.getItem(k) ?? d; } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem(k, v); } catch (e) { } } };
+
+class Game {
+  constructor() {
+    this.canvas = document.getElementById('view');
+    this.quality = store.get('goth.quality', 'high');
+    this.diffKey = store.get('goth.diff', 'warrior');
+    this.diff = DIFFICULTY[this.diffKey];
+    this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true, powerPreference: 'high-performance' });
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping; this.renderer.toneMappingExposure = 0.95;
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.shadowMap.enabled = true; this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.scene = new THREE.Scene();
+    this.camera = new THREE.PerspectiveCamera(58, innerWidth / innerHeight, 0.1, 600);
+    // soft reflections so armor and steel read as metal instead of black
+    const pm = new THREE.PMREMGenerator(this.renderer);
+    this.scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
+    this.scene.environmentIntensity = 0.45;
+    this.input = new Input(this.canvas);
+    this.fx = new FX(this.scene, this.camera);
+    this.world = new World(this.scene, this.quality);
+    this.hud = new HUD();
+    this.tokens = new Tokens();
+    this.player = new Player(this);
+    this.enemies = [];
+    this.spawnEnemies();
+    this.camYaw = 0; this.camPitch = 0.28; this.camDist = 5.4; this.camLook = new THREE.Vector3(); this.zoomT = 0;
+    this.lockTarget = null; this.timeScale = 1; this.hitstopT = 0; this.slowT = 0;
+    this.mode = 'title'; this.bossActive = false; this.bossDefeated = false; this.hints = new Set();
+    this.checkpoint = LAYOUT.shrines[0];
+    this.setupComposer();
+    this.applyQuality();
+    this.bindUI();
+    this.resize(); addEventListener('resize', () => this.resize());
+    this.placeAtCheckpoint(true);
+    this.last = performance.now();
+    document.getElementById('loading').classList.add('hidden');
+    requestAnimationFrame(t => this.loop(t));
+    window.game = this;
+  }
+
+  spawnEnemies() {
+    const S = [
+      // the first two: soldiers still keeping watch, one kneeling in prayer
+      { T: Footman, x: -1.8, z: -24, yaw: 0, kneel: true },
+      { T: Footman, x: 2.6, z: -30, yaw: 0.3, hood: true },
+      // the hounds that feed on the fallen
+      { T: Hound, x: -2.4, z: -50, yaw: 0 },
+      { T: Hound, x: 2.4, z: -53, yaw: 0 },
+      { T: Footman, x: 0.2, z: -60, yaw: 0 },
+      // last guard before the plaza
+      { T: Footman, x: -2.2, z: -84, yaw: 0, hood: true },
+      { T: Footman, x: 2.4, z: -87, yaw: 0, kneel: true },
+      { T: Hound, x: 0, z: -89, yaw: 0 },
+    ];
+    for (const s of S) this.enemies.push(new s.T(this, s));
+    this.boss = new Warden(this, { x: 0, z: -124, yaw: 0 });
+    this.enemies.push(this.boss);
+  }
+
+  setupComposer() {
+    this.composer = new EffectComposer(this.renderer);
+    this.composer.addPass(new RenderPass(this.scene, this.camera));
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth / 2, innerHeight / 2), 0.4, 0.5, 0.9);
+    this.composer.addPass(this.bloom);
+    this.composer.addPass(new OutputPass());
+  }
+  applyQuality() {
+    const hi = this.quality === 'high';
+    const dpr = Math.min(devicePixelRatio || 1, hi ? 1.5 : 1);
+    this.renderer.setPixelRatio(dpr);
+    this.composer.setPixelRatio(dpr);
+    this.world.sun.castShadow = hi;
+    this.renderer.shadowMap.enabled = hi;
+    this.scene.traverse(o => { if (o.material) o.material.needsUpdate = true; });
+    document.getElementById('qualBtn').textContent = hi ? 'High' : 'Low';
+    this.resize();
+  }
+  resize() {
+    const w = innerWidth, h = innerHeight;
+    this.renderer.setSize(w, h, false); this.composer.setSize(w, h);
+    this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
+    const touch = matchMedia('(pointer: coarse)').matches;
+    document.getElementById('rotate').classList.toggle('hidden', !(touch && h > w && this.mode !== 'title'));
+  }
+
+  bindUI() {
+    const $ = id => document.getElementById(id);
+    $('startBtn').addEventListener('click', () => this.start());
+    $('resumeBtn').addEventListener('click', () => this.pause(false));
+    $('qualBtn').addEventListener('click', () => { this.quality = this.quality === 'high' ? 'low' : 'high'; store.set('goth.quality', this.quality); this.applyQuality(); });
+    $('diffBtn').textContent = this.diff.label;
+    $('diffBtn').addEventListener('click', () => {
+      const keys = Object.keys(DIFFICULTY); this.diffKey = keys[(keys.indexOf(this.diffKey) + 1) % keys.length];
+      this.diff = DIFFICULTY[this.diffKey]; store.set('goth.diff', this.diffKey); $('diffBtn').textContent = this.diff.label;
+    });
+    $('sndBtn').addEventListener('click', () => { setSound(!soundOn()); $('sndBtn').textContent = soundOn() ? 'On' : 'Off'; });
+    $('restartBtn').addEventListener('click', () => { this.pause(false); this.checkpoint = LAYOUT.shrines[0]; this.bossDefeated = false; for (const s of this.world.shrineObjs) if (s.id !== 'start') { s.lit = false; this.world.setFlame(s.flame, false); } this.respawn(); });
+    document.addEventListener('visibilitychange', () => { if (document.hidden && this.mode === 'play') this.pause(true); });
+  }
+
+  start() {
+    initAudio();
+    const el = document.documentElement;
+    if (matchMedia('(pointer: coarse)').matches) {
+      try { el.requestFullscreen?.().then(() => screen.orientation?.lock?.('landscape').catch(() => { })).catch(() => { }); } catch (e) { }
+    }
+    document.getElementById('title').classList.add('hidden');
+    this.hud.show(true);
+    const touch = matchMedia('(pointer: coarse)').matches || Q.has('touch');
+    document.getElementById('touch').classList.toggle('hidden', !touch);
+    this.mode = 'play';
+    this.resize();
+    if (Q.has('boss')) { this.checkpoint = LAYOUT.shrines[1]; this.world.shrineObjs[1].lit = true; this.world.setFlame(this.world.shrineObjs[1].flame, true); this.respawn(); return; }
+    // opening: wake on the stones as the ferrywoman speaks
+    this.player.setState('cutscene', 'kneelBroken'); this.player.anim.t = 1.5;
+    if (Q.has('nocap')) { this.player.setState('move', 'getUp'); return; }
+    this.hud.say([
+      { who: 'WENNA GRAFT', text: 'Easy now. You slept a long time. Longer than the ash has been falling.' },
+      { who: 'WENNA GRAFT', text: 'This causeway leads to the old capital. Seven shards wait somewhere past it.' },
+      { who: 'WENNA GRAFT', text: 'The dead still keep this road. Show them you remember how to hold a blade.', dur: 3.6 },
+    ]);
+    setTimeout(() => { if (this.player.state === 'cutscene') { this.player.setState('move', 'getUp', { blend: 0.2 }); this.hint('move'); } }, 9000);
+  }
+
+  pause(on) {
+    if (on && this.mode !== 'play') return;
+    if (!on && this.mode !== 'paused') return;
+    this.mode = on ? 'paused' : 'play';
+    document.getElementById('pause').classList.toggle('hidden', !on);
+    this.last = performance.now();
+  }
+
+  hint(key) {
+    if (this.hints.has(key)) return; this.hints.add(key);
+    const touch = !document.getElementById('touch').classList.contains('hidden');
+    const H = {
+      move: touch ? 'Left side: move · Right side: drag to look' : 'WASD to move · drag the mouse to look',
+      lock: touch ? 'Enemies ahead. Tap LOCK to focus on one.' : 'Enemies ahead. Press L to lock on.',
+      parry: touch ? 'Tap GUARD the moment a blow lands to parry' : 'Tap K the moment a blow lands to parry',
+      broken: touch ? 'Posture broken! ATTACK for a finisher' : 'Posture broken! Attack for a finisher',
+      red: 'Red flash: it cannot be parried. Dodge!',
+      flame: touch ? 'The Flame is ready. Tap FLAME.' : 'The Flame is ready. Press F.',
+      heal: touch ? 'Low on health. Tap HEAL to drink.' : 'Low on health. Press R to drink.',
+    };
+    this.hud.toast(H[key], 3.4);
+  }
+
+  // ---------- events from actors ----------
+  hitstop(t) { this.hitstopT = Math.max(this.hitstopT, t); }
+  slowmo(scale, dur) { this.timeScale = scale; this.slowT = dur; }
+  cinematicZoom(t) { this.zoomT = t; }
+  onParry(hit, perfect) {
+    const p = this.player.rig.weapon.userData.tip.getWorldPosition(new THREE.Vector3()).lerp(this.player.pos.clone().setY(1.4), 0.5);
+    sfx.parry(perfect);
+    this.fx.sparkBurst(p, hit.dir.clone().negate(), perfect ? 46 : 26, perfect ? new THREE.Color(1, 0.95, 0.7) : undefined, perfect ? 9 : 7);
+    this.fx.flash(p, perfect ? 3.2 : 1.8, perfect ? 0.28 : 0.16);
+    this.hitstop(perfect ? 0.12 : 0.07); this.fx.addShake(perfect ? 0.5 : 0.3);
+    if (perfect) { this.slowmo(0.35, 0.25); this.hud.toast('Perfect parry', 0.9); }
+    if (navigator.vibrate) try { navigator.vibrate(perfect ? [20, 30, 20] : 20); } catch (e) { }
+  }
+  onDodged() { }
+  onPostureBreak(e) { this.hint('broken'); this.fx.addShake(0.4); }
+  onEnemyDeath(e) {
+    if (this.lockTarget === e) this.lockTarget = null;
+    if (e === this.boss) this.onBossDefeated();
+  }
+  onBossPhase2(b) {
+    b.enterPhase2Visuals();
+    for (const f of this.world.braziers) this.world.setFlame(f, true);
+    this.fx.ring(b.pos, 9, 0.8, 0xff5a1a); this.fx.flash(b.hitPoint(), 6, 0.5, 0xff7a2a); this.fx.addShake(1);
+    this.hud.say([{ who: 'THE HOLLOW WARDEN', text: 'The order... stands. No one... crosses.', dur: 3 }]);
+    setTension(1);
+  }
+  onBossDefeated() {
+    this.bossDefeated = true; this.bossActive = false;
+    this.slowmo(0.25, 1.4);
+    setTimeout(() => {
+      this.hud.big('WARDEN FALLEN', 'The causeway is open', '', 5);
+      this.world.setFogGate(false); setTension(0.2);
+      this.hud.say([
+        { who: 'WENNA GRAFT', text: 'Three hundred years at his post, and no one ever told him to stand down.', dur: 4 },
+        { who: 'WENNA GRAFT', text: 'Did you see how he stood? Back to the Throne. As if what he guarded against was behind him.', dur: 5 },
+        { text: 'End of the Stage 1 prototype. Keep exploring, or restart from the pause menu.', dur: 6 },
+      ]);
+    }, 1600);
+  }
+  onPlayerDeath() {
+    this.lockTarget = null;
+    setTimeout(() => this.hud.big('YOU FELL', '', 'death', 3), 900);
+    setTimeout(() => this.respawn(), 4200);
+  }
+
+  placeAtCheckpoint(initial = false) {
+    const c = this.checkpoint;
+    const pos = new THREE.Vector3(c.x - 1.6, 0, c.z - 1.6);
+    this.player.reset(pos, Math.PI);
+    this.camYaw = 0; this.camPitch = 0.28;
+    this.camLook.copy(pos).setY(1.5);
+  }
+  respawn() {
+    this.placeAtCheckpoint();
+    this.tokens.clear();
+    for (const e of this.enemies) { if (e === this.boss && this.bossDefeated) continue; e.reset(); }
+    if (this.bossDefeated) { this.boss.state = 'gone'; this.boss.root.visible = false; this.boss.alive = false; }
+    this.bossActive = false; this.world.setFogGate(false); this.world.fogGate.material.uniforms.op.value = 0;
+    if (!this.bossDefeated) for (const f of this.world.braziers) this.world.setFlame(f, false);
+    this.hud.clearCaptions(); setTension(0);
+    this.lockTarget = null;
+  }
+
+  // ---------- lock-on ----------
+  pickTarget(dirSign = 0) {
+    const fwd = new THREE.Vector3(); this.camera.getWorldDirection(fwd);
+    const camYawF = Math.atan2(fwd.x, fwd.z);
+    let best = null, bestScore = Infinity;
+    for (const e of this.enemies) {
+      if (!e.alive || e === this.lockTarget || e.state === 'dormant') continue;
+      const d = flatDist(e.pos, this.player.pos); if (d > 20) continue;
+      const a = angleDiff(camYawF, yawTo(this.camera.position, e.pos));
+      if (dirSign && Math.sign(-a) !== dirSign) continue;
+      const score = Math.abs(a) * 8 + d;
+      if (Math.abs(a) < 1.3 && score < bestScore) { best = e; bestScore = score; }
+    }
+    return best;
+  }
+  nearestEnemy(pos, maxD, yaw, arcDeg) {
+    let best = null, bd = maxD;
+    for (const e of this.enemies) {
+      if (!e.alive || !e.hittable) continue;
+      const d = flatDist(e.pos, pos) - e.radius; if (d > bd) continue;
+      if (Math.abs(angleDiff(yaw, yawTo(pos, e.pos))) > THREE.MathUtils.degToRad(arcDeg)) continue;
+      best = e; bd = d;
+    }
+    return best;
+  }
+
+  // ---------- loop ----------
+  loop(now) {
+    requestAnimationFrame(t => this.loop(t));
+    let dt = Math.min(0.05, (now - this.last) / 1000); this.last = now;
+    const inp = this.input.poll();
+    if (this.mode === 'paused') { if (inp.pressed.pause) this.pause(false); return; }
+    if (this.mode === 'play' && inp.pressed.pause) { this.pause(true); return; }
+    if (this.mode === 'title') { this.titleCam(dt); this.world.update(dt, this.player.pos); this.fx.update(dt); this.render(); return; }
+
+    this.tick(dt, inp);
+    this.render();
+  }
+
+  // Run the game forward without drawing (used by automated tests): fn(t) may change input each step
+  simulate(seconds, fn = null) {
+    const dt = 1 / 60;
+    for (let t = 0; t < seconds; t += dt) { if (fn) fn(t); const inp = this.input.poll(); this.tick(dt, inp); }
+  }
+
+  tick(dt, inp) {
+    // time control: hit-stop freezes the fight, slow-mo stretches it
+    if (this.slowT > 0) { this.slowT -= dt; if (this.slowT <= 0) this.timeScale = 1; }
+    let sim = dt * this.timeScale;
+    if (this.hitstopT > 0) { this.hitstopT -= dt; sim *= 0.03; }
+
+    this.updateLock(inp);
+    if (Q.has('god')) this.player.hp = this.player.maxHp;
+    this.player.update(sim, inp);
+    for (const e of this.enemies) e.update(sim);
+    this.updateTriggers(dt, inp);
+    this.world.update(sim, this.player.pos);
+    this.world.followShadow(this.player.pos);
+    this.fx.update(sim);
+    this.updateCamera(dt, inp);
+    this.hud.update(dt, this);
+  }
+
+  updateLock(inp) {
+    if (inp.pressed.lock) {
+      if (this.lockTarget) this.lockTarget = null;
+      else { this.lockTarget = this.pickTarget(); if (!this.lockTarget) this.camYawSnap = true; }
+    }
+    if (this.lockTarget && inp.lockSwipe) { const n = this.pickTarget(inp.lockSwipe); if (n) this.lockTarget = n; }
+    const t = this.lockTarget;
+    if (t && (!t.alive || flatDist(t.pos, this.player.pos) > 26)) this.lockTarget = null;
+  }
+
+  updateTriggers(dt, inp) {
+    const p = this.player;
+    if (p.pos.z < -12) this.hint('lock');
+    if (!this.hints.has('parry') && this.enemies.some(e => e.state === 'attack' && !e.isBoss && e.distP() < 4)) this.hint('parry');
+    if (this.enemies.some(e => e.tele && e.state === 'attack' && e.distP() < 9)) this.hint('red');
+    if (p.flame >= 100) this.hint('flame');
+    if (p.hp < p.maxHp * 0.35 && p.flasks > 0) this.hint('heal');
+    // shrines
+    let near = null;
+    for (const s of this.world.shrineObjs) if (flatDist(p.pos, s) < 2.6) near = s;
+    if (near && p.alive && !this.bossActive) {
+      if (!near.lit) { near.lit = true; this.world.setFlame(near.flame, true); sfx.shrine(); this.hud.big('SHRINE KINDLED', near.name, '', 2.6); this.checkpoint = near; }
+      this.hud.prompt('REST');
+      if (inp.pressed.use) this.rest(near);
+    } else this.hud.prompt(null);
+    // boss arena
+    if (!this.bossActive && !this.bossDefeated && p.alive && p.pos.z < LAYOUT.fogGateZ - 1.5 && this.boss.state === 'dormant') this.beginBoss();
+    if (!this.bossDefeated && !this.saidGate && p.pos.z < -90) { this.saidGate = true; this.hud.say([{ who: 'WENNA GRAFT', text: 'His order was to hold this bridge. No one ever told him to stop.', dur: 3.8 }]); }
+  }
+
+  rest(s) {
+    this.checkpoint = s; sfx.shrine();
+    this.hud.big('RESTED', 'The road remembers. So do its dead.', '', 2.4);
+    const p = this.player; p.hp = p.maxHp; p.flasks = p.maxFlasks; p.st = p.maxSt; p.post = 0;
+    this.tokens.clear();
+    for (const e of this.enemies) if (e !== this.boss) e.reset();
+    this.fx.emberRise(p.pos, 30);
+  }
+
+  beginBoss() {
+    this.bossActive = true; this.world.setFogGate(true);
+    this.lockTarget = null; this.player.setState('cutscene'); this.player.vel.set(0, 0, 0);
+    this.introT = 3.4; this.boss.awaken(); setTension(0.8);
+    this.hud.big(this.boss.name.toUpperCase(), this.boss.title, '', 3.2);
+  }
+  endBossIntro() { if (this.player.state === 'cutscene') { this.player.setState('move'); this.player.anim.stop(0.2); this.lockTarget = this.boss; } }
+
+  // ---------- camera ----------
+  titleCam(dt) {
+    this.titleT = (this.titleT || 0) + dt;
+    const a = this.titleT * 0.05;
+    this.camera.position.set(Math.sin(a) * 9 + 3, 3.2, 6 + Math.cos(a) * 4);
+    this.camera.lookAt(0, 1.5, -14);
+  }
+  updateCamera(dt, inp) {
+    const p = this.player, t = this.lockTarget;
+    const intro = this.introT > 0; if (intro) { this.introT -= dt; if (this.introT <= 0) this.endBossIntro(); }
+    this.camPitch = THREE.MathUtils.clamp(this.camPitch + inp.cam.y * 0.0035, -0.15, 0.95);
+    if (t && !intro) {
+      const want = Math.atan2(p.pos.x - t.pos.x, p.pos.z - t.pos.z);
+      this.camYaw += angleDiff(this.camYaw, want) * Math.min(1, dt * 6);
+      this.camPitch += (0.22 - this.camPitch) * Math.min(1, dt * 2);
+    } else {
+      this.camYaw -= inp.cam.x * 0.005;
+      if (this.camYawSnap) {   // lock with nothing to lock = re-centre the camera behind the player
+        const want = p.yaw + Math.PI; this.camYaw += angleDiff(this.camYaw, want) * Math.min(1, dt * 10);
+        if (Math.abs(angleDiff(this.camYaw, want)) < 0.02) this.camYawSnap = false;
+      }
+    }
+    let dist = this.bossActive ? 6.8 : 5.4;
+    if (this.zoomT > 0) { this.zoomT -= dt; dist *= 0.72; }
+    this.camDist += (dist - this.camDist) * Math.min(1, dt * 3);
+    const look = p.pos.clone().setY(1.55);
+    if (t && !intro) look.lerp(t.pos.clone().setY(Math.min(2.4, t.rig.height * 0.6)), 0.28);
+    if (intro) {
+      // orbit the Warden while he rises
+      const b = this.boss, u = 1 - this.introT / 3.4;
+      const a = -0.9 + u * 1.2;
+      const cp = b.pos.clone().add(new THREE.Vector3(Math.sin(a) * 9, 2.2 + u * 1.5, Math.cos(a) * 9));
+      this.camera.position.lerp(cp, Math.min(1, dt * 3));
+      this.camLook.lerp(b.pos.clone().setY(2.6), Math.min(1, dt * 4));
+      this.camera.lookAt(this.camLook);
+      return;
+    }
+    this.camLook.lerp(look, Math.min(1, dt * 10));
+    const cp = this.camLook.clone().add(new THREE.Vector3(
+      Math.sin(this.camYaw) * Math.cos(this.camPitch) * this.camDist,
+      Math.sin(this.camPitch) * this.camDist + 0.25,
+      Math.cos(this.camYaw) * Math.cos(this.camPitch) * this.camDist));
+    cp.y = Math.max(0.4, cp.y);
+    this.camera.position.copy(cp).add(this.fx.shakeOffset());
+    this.camera.lookAt(this.camLook);
+  }
+
+  render() { if (this.quality === 'high') this.composer.render(); else this.renderer.render(this.scene, this.camera); }
+}
+
+try { new Game(); }
+catch (e) {
+  document.getElementById('loading').textContent = 'Could not start: ' + e.message;
+  console.error(e);
+}

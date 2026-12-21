@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>pose test</title>
+<script type="importmap">{ "imports": { "three": "../vendor/three/three.module.js" } }</script>
+<style>body{margin:0;background:#222}canvas{display:block}</style></head>
+<body><script type="module">
+import * as THREE from 'three';
+import { buildHumanoid, buildHound, Animator } from '../js/rig.js';
+import { P, humanoidLoco, houndLoco } from '../js/anims.js';
+const q = new URLSearchParams(location.search);
+const names = (q.get('p') || 'ready,windHighR,strikeLowL,windL,strikeR,overUp,overDown,thrustBack,thrustOut,sweepWind,sweepOut,riseLow,riseHigh,block,parryFlick,tuck').split(',');
+const view = q.get('view') || 'side';   // side | front | three
+const W = 1600, cols = 8, rows = Math.ceil(names.length / cols), cw = W / cols, ch = 260;
+const r = new THREE.WebGLRenderer({ antialias: true }); r.setSize(W, ch * rows); r.setScissorTest(true);
+document.body.appendChild(r.domElement);
+for (let i = 0; i < names.length; i++) {
+  const scene = new THREE.Scene(); scene.background = new THREE.Color(0x30302e);
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x444444, 2.2));
+  const dl = new THREE.DirectionalLight(0xffffff, 2); dl.position.set(2, 4, 3); scene.add(dl);
+  const g = new THREE.Mesh(new THREE.PlaneGeometry(4, 4), new THREE.MeshStandardMaterial({ color: 0x555550 })); g.rotation.x = -Math.PI / 2; scene.add(g);
+  const n = names[i];
+  let rig;
+  if (n.startsWith('hound')) { rig = buildHound(); new Animator(rig).apply(houndLoco(1, n === 'hound' ? 0 : 1, 0)); }
+  else { rig = buildHumanoid({ helm: 'knight', eyes: null }); new Animator(rig).apply(n === 'run' ? humanoidLoco(1.2, 1, P.ready) : P[n]); }
+  scene.add(rig.root);
+  const cam = new THREE.PerspectiveCamera(40, cw / ch, 0.1, 50);
+  if (view === 'side') cam.position.set(4.2, 1.3, 0.6);        // character's left side, facing +Z
+  else if (view === 'front') cam.position.set(0.3, 1.4, 4.5);
+  else cam.position.set(3, 2.2, 3.4);
+  cam.lookAt(0, 1.0, 0.2);
+  const x = (i % cols) * cw, y = (rows - 1 - Math.floor(i / cols)) * ch;
+  r.setViewport(x, y, cw, ch); r.setScissor(x, y, cw, ch); r.render(scene, cam);
+  const lbl = document.createElement('div'); lbl.textContent = n;
+  lbl.style.cssText = `position:absolute;left:${x + 6}px;top:${Math.floor(i / cols) * ch + 4}px;color:#fff;font:14px sans-serif`;
+  document.body.appendChild(lbl);
+}
+window.done = true;
+</script></body></html>

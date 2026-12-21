@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0b0907">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Gods of the Hollow</title>
+<link rel="stylesheet" href="css/style.css">
+<script type="importmap">
+{ "imports": {
+  "three": "./vendor/three/three.module.js",
+  "three/addons/": "./vendor/three/addons/"
+} }
+</script>
+</head>
+<body>
+<canvas id="view"></canvas>
+
+<!-- HUD -->
+<div id="hud" class="hidden">
+  <div id="bars">
+    <div class="bar hp"><div class="fill" id="hpFill"></div><div class="lag" id="hpLag"></div></div>
+    <div class="bar st"><div class="fill" id="stFill"></div></div>
+    <div class="bar fl"><div class="fill" id="flFill"></div><span class="tag">FLAME</span></div>
+    <div class="bar pp"><div class="fill" id="ppFill"></div></div>
+  </div>
+  <div id="flask"><span class="flask-icon"></span><span id="flaskCount">3</span></div>
+  <div id="bossBar" class="hidden">
+    <div id="bossName">The Hollow Warden</div>
+    <div class="bar boss"><div class="fill" id="bossFill"></div><div class="lag" id="bossLag"></div></div>
+    <div class="bar bosspost"><div class="fill" id="bossPost"></div></div>
+  </div>
+  <div id="prompt" class="hidden"></div>
+  <div id="toast" class="hidden"></div>
+  <button id="pauseBtn" aria-label="Pause">II</button>
+</div>
+
+<!-- Touch controls -->
+<div id="touch" class="hidden">
+  <div id="stickZone"></div>
+  <div id="stickBase" class="hidden"><div id="stickKnob"></div></div>
+  <div id="btns">
+    <button class="tbtn" id="bAttack" data-act="attack">ATTACK<small>hold: heavy</small></button>
+    <button class="tbtn" id="bGuard" data-act="guard">GUARD<small>tap: parry</small></button>
+    <button class="tbtn" id="bDodge" data-act="dodge">DODGE</button>
+    <button class="tbtn" id="bFlame" data-act="flame">FLAME</button>
+    <button class="tbtn small" id="bLock" data-act="lock">LOCK</button>
+    <button class="tbtn small" id="bHeal" data-act="heal">HEAL</button>
+    <button class="tbtn small hidden" id="bUse" data-act="use">REST</button>
+  </div>
+</div>
+
+<!-- Screens -->
+<div id="title" class="screen">
+  <div class="title-wrap">
+    <div class="pre">a prototype</div>
+    <h1>GODS OF THE HOLLOW</h1>
+    <div class="sub">Stage 1 &middot; The Causeway of Ash</div>
+    <button id="startBtn" class="big">AWAKEN</button>
+    <div class="hint">Best in landscape. Touch or controller.<br>Keyboard: WASD move &middot; J attack (hold = heavy) &middot; K guard/parry &middot; Space dodge &middot; L lock &middot; F flame &middot; R heal &middot; E rest</div>
+  </div>
+</div>
+
+<div id="caption" class="hidden"></div>
+<div id="bigCard" class="hidden"><div class="l1" id="bigL1"></div><div class="l2" id="bigL2"></div></div>
+
+<div id="pause" class="screen hidden">
+  <div class="panel">
+    <h2>Paused</h2>
+    <button id="resumeBtn" class="big">Resume</button>
+    <div class="row"><span>Graphics</span><button id="qualBtn">High</button></div>
+    <div class="row"><span>Difficulty</span><button id="diffBtn">Warrior</button></div>
+    <div class="row"><span>Sound</span><button id="sndBtn">On</button></div>
+    <button id="restartBtn">Restart from the beginning</button>
+    <div class="help">
+      <b>How to fight</b><br>
+      Tap GUARD just as a hit lands to <b>parry</b>. Parries fill the enemy's gold <b>posture</b> bar.<br>
+      Fill it to break them, then ATTACK for a <b>finisher</b>.<br>
+      <span class="red">Red flash</span> = can't be parried. Dodge it.<br>
+      While locked on: push the stick + ATTACK for a thrust (forward), sweep (sideways) or rising cut (back).
+    </div>
+  </div>
+</div>
+
+<div id="rotate" class="hidden">Turn your tablet sideways</div>
+<div id="loading">Kindling&hellip;</div>
+
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

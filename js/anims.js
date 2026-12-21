@@ -1,0 +1,137 @@
+// Poses and clips. Every value is a rotation offset in radians [x, y, z] from the neutral pose.
+// x: negative swings a limb forward/up, y: positive turns toward the character's left, z: roll.
+// `lift` is a hips offset [unused, up/down, forward/back] in meters.
+
+// ---------- Key poses (humanoid, right-handed sword) ----------
+export const P = {
+  ready: { chest: [0.06, -0.15, 0], head: [0, 0.12, 0], rSh: [-0.5, 0.1, 0.12], rEl: [-1.05, 0, 0], rHand: [0.85, 0, 0], lSh: [-0.3, 0, -0.18], lEl: [-0.7, 0, 0] },
+  relaxed: { rSh: [-0.15, 0, 0.08], rEl: [-0.35, 0, 0], rHand: [1.1, 0, 0], lSh: [-0.1, 0, -0.08], lEl: [-0.25, 0, 0] },
+
+  windHighR: { chest: [-0.05, -0.75, 0.05], spine: [0, -0.3, 0], head: [0, 0.7, 0], rSh: [-2.7, 0.1, -0.65], rEl: [-0.7, 0, 0], rHand: [0.2, 0, 0], lSh: [-0.9, 0, -0.35], lEl: [-0.9, 0, 0] },
+  strikeLowL: { chest: [0.3, 0.75, 0], spine: [0.1, 0.35, 0], head: [-0.15, -0.6, 0], rSh: [-1.0, 0.95, 0.55], rEl: [-0.1, 0, 0], rHand: [0.5, 0, 0], lSh: [-0.2, 0, -0.55], lEl: [-0.4, 0, 0], lift: [0, -0.06, 0.08] },
+
+  windL: { chest: [0, 0.85, 0], spine: [0, 0.3, 0], head: [0, -0.8, 0], rSh: [-1.35, 1.25, 0.65], rEl: [-1.7, 0, 0], rHand: [0.9, 0, 0], lSh: [-0.6, 0, -0.2], lEl: [-0.6, 0, 0] },
+  strikeR: { chest: [0.12, -0.85, 0], spine: [0, -0.3, 0], head: [0, 0.75, 0], rSh: [-1.45, -0.95, -0.4], rEl: [-0.1, 0, 0], rHand: [1.4, 0, 0], lSh: [-0.5, 0, -0.5], lEl: [-0.6, 0, 0], lift: [0, -0.05, 0.06] },
+
+  overUp: { chest: [-0.3, 0, 0], spine: [-0.1, 0, 0], head: [-0.15, 0, 0], rSh: [-3.0, 0, 0.15], rEl: [-0.9, 0, 0], rHand: [1.35, 0, 0], lSh: [-2.8, 0, -0.2], lEl: [-1.0, 0, 0] },
+  overDown: { chest: [0.5, 0, 0], spine: [0.25, 0, 0], head: [-0.3, 0, 0], rSh: [-1.15, 0, 0.25], rEl: [-0.05, 0, 0], rHand: [0.55, 0, 0], lSh: [-1.2, 0, -0.25], lEl: [-0.15, 0, 0],
+    rHip: [-0.75, 0, 0], rKnee: [0.7, 0, 0], lHip: [0.45, 0, 0], lKnee: [0.6, 0, 0], lift: [0, -0.16, 0.12] },
+
+  thrustBack: { chest: [0, -0.55, 0], spine: [0, -0.2, 0], head: [0, 0.6, 0], rSh: [-0.75, -0.35, -0.2], rEl: [-1.9, 0, 0], rHand: [2.5, 0, 0], lSh: [-1.0, 0, -0.4], lEl: [-0.8, 0, 0], lift: [0, -0.05, -0.08] },
+  thrustOut: { chest: [0.18, 0.35, 0], spine: [0.08, 0.15, 0], head: [-0.1, -0.35, 0], rSh: [-1.55, 0.05, 0.15], rEl: [-0.05, 0, 0], rHand: [1.5, 0, 0], lSh: [-0.3, 0, -0.7], lEl: [-0.3, 0, 0],
+    rHip: [-0.85, 0, 0], rKnee: [0.5, 0, 0], lHip: [0.55, 0, 0], lKnee: [0.35, 0, 0], lift: [0, -0.14, 0.22] },
+
+  sweepWind: { chest: [0.15, -1.15, 0], spine: [0.1, -0.45, 0], head: [0, 1.0, 0], rSh: [-1.0, -1.0, -0.6], rEl: [-0.5, 0, 0], rHand: [1.4, 0, 0], lSh: [-0.9, 0.4, -0.4], lEl: [-1.0, 0, 0],
+    rHip: [-0.2, 0, 0], rKnee: [0.5, 0, 0], lHip: [-0.2, 0, 0], lKnee: [0.5, 0, 0], lift: [0, -0.14, 0] },
+  sweepOut: { chest: [0.25, 1.2, 0], spine: [0.1, 0.5, 0], head: [0, -1.0, 0], rSh: [-1.3, 1.2, 0.7], rEl: [0, 0, 0], rHand: [1.5, 0, 0], lSh: [-0.2, 0, -0.9], lEl: [-0.3, 0, 0],
+    rHip: [-0.2, 0, 0], rKnee: [0.5, 0, 0], lHip: [-0.2, 0, 0], lKnee: [0.5, 0, 0], lift: [0, -0.16, 0] },
+
+  riseLow: { chest: [0.35, -0.4, 0], spine: [0.15, -0.2, 0], rSh: [0.45, -0.2, -0.35], rEl: [-0.3, 0, 0], rHand: [-0.2, 0, 0], lSh: [-0.6, 0, -0.3], lEl: [-0.5, 0, 0], lift: [0, -0.1, -0.1] },
+  riseHigh: { chest: [-0.3, 0.3, 0], spine: [-0.1, 0.1, 0], head: [-0.2, -0.3, 0], rSh: [-2.7, 0.2, -0.1], rEl: [-0.2, 0, 0], rHand: [0.3, 0, 0], lSh: [-0.3, 0, -0.6], lEl: [-0.3, 0, 0], lift: [0, 0.02, -0.05] },
+
+  block: { chest: [0.12, 0.1, 0], head: [0.1, -0.1, 0], rSh: [-1.35, 0.35, 0.35], rEl: [-1.35, 0, 0], rHand: [1.15, 1.45, 0], lSh: [-0.9, 0, -0.35], lEl: [-1.5, 0, 0],
+    rHip: [-0.35, 0, 0], rKnee: [0.45, 0, 0], lHip: [0.15, 0, 0], lKnee: [0.35, 0, 0], lift: [0, -0.07, 0] },
+  parryFlick: { chest: [0.05, -0.35, 0], head: [0.1, 0.2, 0], rSh: [-1.75, -0.2, -0.1], rEl: [-1.0, 0, 0], rHand: [1.1, 1.3, 0.3], lSh: [-0.6, 0, -0.5], lEl: [-1.2, 0, 0],
+    rHip: [-0.35, 0, 0], rKnee: [0.45, 0, 0], lHip: [0.15, 0, 0], lKnee: [0.35, 0, 0], lift: [0, -0.07, 0] },
+
+  tuck: { chest: [0.9, 0, 0], spine: [0.5, 0, 0], head: [0.5, 0, 0], rSh: [-1.2, 0, 0.3], rEl: [-1.6, 0, 0], rHand: [1.0, 0, 0], lSh: [-1.2, 0, -0.3], lEl: [-1.6, 0, 0],
+    rHip: [-1.7, 0, 0], rKnee: [2.0, 0, 0], lHip: [-1.7, 0, 0], lKnee: [2.0, 0, 0], lift: [0, -0.35, 0] },
+
+  hurt: { chest: [-0.35, 0.25, 0.1], spine: [-0.15, 0, 0], head: [-0.4, 0.2, 0], rSh: [-0.2, 0, -0.4], rEl: [-0.6, 0, 0], rHand: [1.0, 0, 0], lSh: [0.1, 0, 0.3], lEl: [-0.4, 0, 0] },
+  stagger: { chest: [0.7, 0, 0.15], spine: [0.35, 0, 0], head: [0.3, 0, 0], rSh: [0.25, 0, -0.2], rEl: [-0.2, 0, 0], rHand: [0.5, 0, 0], lSh: [0.1, 0, 0.2], lEl: [-0.3, 0, 0],
+    rHip: [-0.4, 0, 0], rKnee: [0.7, 0, 0], lHip: [0.1, 0, 0], lKnee: [0.4, 0, 0], lift: [0, -0.12, 0] },
+  kneel: { chest: [0.55, 0, 0], spine: [0.3, 0, 0], head: [0.4, 0, 0], rSh: [0.2, 0, -0.15], rEl: [-0.3, 0, 0], rHand: [0.6, 0, 0], lSh: [0.1, 0, 0.15], lEl: [-0.3, 0, 0],
+    rHip: [-1.4, 0, 0], rKnee: [1.45, 0, 0], lHip: [0.2, 0, 0], lKnee: [1.6, 0, 0], lift: [0, -0.42, 0] },
+  fallen: { hips: [-1.45, 0, 0], chest: [-0.1, 0, 0.1], head: [-0.2, 0.4, 0], rSh: [-2.5, 0, -0.5], rEl: [-0.2, 0, 0], lSh: [-2.6, 0, 0.5], lEl: [-0.3, 0, 0], rHip: [0.1, 0, 0], lHip: [-0.3, 0, 0], lKnee: [0.6, 0, 0], lift: [0, -0.78, -0.4] },
+  drink: { chest: [-0.1, 0, 0], head: [-0.4, 0, 0], lSh: [-2.1, 0, -0.55], lEl: [-1.9, 0, 0], rSh: [-0.25, 0, 0.1], rEl: [-0.4, 0, 0], rHand: [1.1, 0, 0] },
+  flameGather: { chest: [0.45, 0, 0], spine: [0.2, 0, 0], head: [0.3, 0, 0], rSh: [-0.8, 0.6, 0.5], rEl: [-1.4, 0, 0], rHand: [1.0, 0, 0], lSh: [-0.8, -0.6, -0.5], lEl: [-1.4, 0, 0],
+    rHip: [-0.3, 0, 0], rKnee: [0.6, 0, 0], lHip: [-0.3, 0, 0], lKnee: [0.6, 0, 0], lift: [0, -0.14, 0] },
+  flameRelease: { chest: [-0.4, 0, 0], spine: [-0.15, 0, 0], head: [-0.4, 0, 0], rSh: [-1.0, -0.4, -1.3], rEl: [-0.1, 0, 0], rHand: [1.0, 0, 0], lSh: [-1.0, 0.4, 1.3], lEl: [-0.1, 0, 0] },
+  plungeUp: { chest: [-0.2, 0, 0], rSh: [-2.9, 0, 0.1], rEl: [-0.4, 0, 0], rHand: [-1.4, 0, 0], lSh: [-2.8, 0, -0.1], lEl: [-0.6, 0, 0] },
+  plungeDown: { chest: [0.75, 0, 0], spine: [0.3, 0, 0], head: [0.3, 0, 0], rSh: [-1.2, 0, 0.2], rEl: [0, 0, 0], rHand: [-1.7, 0, 0], lSh: [-1.2, 0, -0.2], lEl: [0, 0, 0],
+    rHip: [-1.0, 0, 0], rKnee: [1.1, 0, 0], lHip: [0.3, 0, 0], lKnee: [1.0, 0, 0], lift: [0, -0.3, 0.1] },
+  roarPose: { chest: [-0.45, 0, 0], spine: [-0.2, 0, 0], head: [-0.5, 0, 0], rSh: [-0.4, 0, -0.9], rEl: [-0.2, 0, 0], lSh: [-0.4, 0, 0.9], lEl: [-0.2, 0, 0], rHip: [-0.2, 0, 0], lHip: [0.2, 0, 0] },
+};
+
+const c = (dur, keys, extra = {}) => ({ dur, keys, ...extra });
+const R = P.ready;
+
+// ---------- Clips ----------
+// Timing notes live with the attacks (player.js / enemies.js) so animation and hit windows stay in sync.
+export const CLIPS = {
+  light1: c(0.6, [[0, R], [0.13, P.windHighR], [0.24, P.strikeLowL], [0.6, R]], { legs: 'base' }),
+  light2: c(0.6, [[0, P.strikeLowL], [0.12, P.windL], [0.23, P.strikeR], [0.6, R]], { legs: 'base' }),
+  light3: c(0.7, [[0, R], [0.18, P.overUp], [0.3, P.overDown], [0.7, R]]),
+  light4: c(0.85, [[0, R], [0.2, P.thrustBack], [0.34, P.thrustOut], [0.85, R]]),
+  heavyCharge: c(0.4, [[0, R], [0.4, P.overUp]]),
+  heavyRelease: c(0.85, [[0, P.overUp], [0.12, P.overDown], [0.5, P.overDown], [0.85, R]]),
+  thrust: c(0.75, [[0, R], [0.16, P.thrustBack], [0.28, P.thrustOut], [0.75, R]]),
+  sweep: c(0.8, [[0, R], [0.2, P.sweepWind], [0.36, P.sweepOut], [0.8, R]]),
+  rise: c(0.7, [[0, R], [0.14, P.riseLow], [0.26, P.riseHigh], [0.7, R]]),
+  block: c(0.12, [[0, P.block], [0.12, P.block]], { loop: true }),
+  parry: c(0.32, [[0, P.block], [0.06, P.parryFlick], [0.32, P.block]]),
+  blockHit: c(0.3, [[0, P.parryFlick], [0.3, P.block]]),
+  roll: c(0.55, [[0, P.tuck], [0.55, P.tuck]], { full: true }),
+  hurt: c(0.4, [[0, P.hurt], [0.4, R]]),
+  stagger: c(1.0, [[0, P.hurt], [0.15, P.stagger], [1.0, P.stagger]], { full: true }),
+  kneelBroken: c(2.2, [[0, P.stagger], [0.25, P.kneel], [2.2, P.kneel]], { full: true, hold: true }),
+  death: c(1.4, [[0, P.hurt], [0.35, P.kneel], [0.8, P.kneel], [1.3, P.fallen], [1.4, P.fallen]], { full: true, hold: true }),
+  drink: c(1.0, [[0, R], [0.25, P.drink], [0.75, P.drink], [1.0, R]], { legs: 'base' }),
+  flame: c(1.0, [[0, R], [0.35, P.flameGather], [0.45, P.flameRelease], [1.0, R]], { full: true }),
+  finisher: c(1.3, [[0, R], [0.3, P.plungeUp], [0.48, P.plungeDown], [1.0, P.plungeDown], [1.3, R]], { full: true }),
+  roar: c(1.8, [[0, P.relaxed], [0.5, P.roarPose], [1.4, P.roarPose], [1.8, P.ready]]),
+  getUp: c(0.9, [[0, P.kneel], [0.9, R]], { full: true }),
+};
+
+// ---------- Procedural locomotion ----------
+// speed01: 0 idle .. 1 full run. strafe: local move dir {x (left+), z (fwd+)}; stance: pose to hold arms in.
+export function humanoidLoco(phase, speed01, stance = P.ready, strafe = null, t = 0) {
+  const s = Math.min(1, speed01);
+  const sw = Math.sin(phase), cw = Math.cos(phase);
+  let fwd = 1, side = 0;
+  if (strafe) { fwd = strafe.z; side = strafe.x; }
+  const amp = 0.55 * s, kn = 0.9 * s;
+  const pose = { ...stance };
+  pose.rHip = [-sw * amp * fwd, 0, -sw * 0.25 * side * s];
+  pose.lHip = [sw * amp * fwd, 0, sw * 0.25 * side * s];
+  pose.rKnee = [Math.max(0, -cw) * kn + 0.05, 0, 0];
+  pose.lKnee = [Math.max(0, cw) * kn + 0.05, 0, 0];
+  const breathe = Math.sin(t * 1.8) * 0.02 * (1 - s);
+  pose.chest = [(stance.chest?.[0] || 0) + 0.12 * s + breathe, (stance.chest?.[1] || 0) + sw * 0.12 * s, 0];
+  pose.hips = [0.05 * s, -sw * 0.1 * s, 0];
+  if (stance === P.relaxed || s > 0.7) {      // arms swing when running
+    pose.lSh = [(stance.lSh?.[0] || 0) + sw * 0.5 * s, 0, stance.lSh?.[2] || 0];
+  }
+  pose.lift = [0, -Math.abs(cw) * 0.05 * s - 0.02 * (1 - s) + breathe * 0.5, 0];
+  return pose;
+}
+
+export function houndLoco(phase, speed01, t = 0) {
+  const s = Math.min(1, speed01), sw = Math.sin(phase), cw = Math.cos(phase);
+  const a = 0.75 * s;
+  return {
+    fl: [-sw * a, 0, 0], br: [-sw * a * 0.9, 0, 0], fr: [sw * a, 0, 0], bl: [sw * a * 0.9, 0, 0],
+    flK: [Math.max(0, cw) * 0.9 * s, 0, 0], brK: [-Math.max(0, cw) * 0.7 * s, 0, 0],
+    frK: [Math.max(0, -cw) * 0.9 * s, 0, 0], blK: [-Math.max(0, -cw) * 0.7 * s, 0, 0],
+    torso: [Math.sin(phase * 2) * 0.05 * s, 0, 0], neck: [0.15 + Math.sin(t * 2) * 0.04, 0, 0], head: [-0.1, 0, 0],
+    jaw: [0.15 + Math.max(0, Math.sin(t * 3)) * 0.1, 0, 0], tail: [Math.sin(phase) * 0.2, Math.sin(t * 3) * 0.3, 0],
+    lift: [0, -Math.abs(cw) * 0.06 * s - 0.08 * (1 - s), 0],
+  };
+}
+
+const H = {
+  crouch: { torso: [0.25, 0, 0], neck: [0.45, 0, 0], head: [-0.25, 0, 0], jaw: [0.6, 0, 0], fl: [-0.6, 0, 0], flK: [1.1, 0, 0], fr: [-0.6, 0, 0], frK: [1.1, 0, 0], bl: [0.7, 0, 0], blK: [-1.1, 0, 0], br: [0.7, 0, 0], brK: [-1.1, 0, 0], lift: [0, -0.22, -0.1] },
+  lunge: { torso: [-0.2, 0, 0], neck: [-0.2, 0, 0], head: [0.1, 0, 0], jaw: [0.9, 0, 0], fl: [-1.3, 0, 0], flK: [0.2, 0, 0], fr: [-1.3, 0, 0], frK: [0.2, 0, 0], bl: [1.0, 0, 0], blK: [-0.3, 0, 0], br: [1.0, 0, 0], brK: [-0.3, 0, 0], lift: [0, 0.05, 0.25] },
+  bite: { torso: [0.1, 0, 0], neck: [0.25, 0, 0], head: [0.2, 0, 0], jaw: [0.0, 0, 0], fl: [-0.4, 0, 0], flK: [0.4, 0, 0], fr: [-0.4, 0, 0], frK: [0.4, 0, 0], bl: [0.3, 0, 0], blK: [-0.4, 0, 0], br: [0.3, 0, 0], brK: [-0.4, 0, 0], lift: [0, -0.05, 0.15] },
+  hurt: { torso: [-0.2, 0.2, 0.15], neck: [-0.4, 0, 0], head: [-0.3, 0.3, 0], jaw: [0.5, 0, 0], lift: [0, 0.03, -0.1] },
+  down: { torso: [0, 0, 1.45], neck: [0.1, 0, 0], head: [0, 0, 0], jaw: [0.4, 0, 0], fl: [-0.3, 0, 0], fr: [0.4, 0, 0], bl: [0.5, 0, 0], br: [-0.3, 0, 0], lift: [0, -0.42, 0] },
+};
+export const HOUND_CLIPS = {
+  bite: c(0.9, [[0, H.crouch], [0.32, H.crouch], [0.42, H.bite], [0.9, H.crouch]], { full: true }),
+  pounce: c(1.25, [[0, H.crouch], [0.55, H.crouch], [0.7, H.lunge], [0.95, H.bite], [1.25, H.crouch]], { full: true }),
+  hurt: c(0.4, [[0, H.hurt], [0.4, H.crouch]], { full: true }),
+  blockHit: c(0.4, [[0, H.hurt], [0.4, H.crouch]], { full: true }),
+  stagger: c(2.0, [[0, H.hurt], [0.3, H.down], [2.0, H.down]], { full: true, hold: true }),
+  death: c(1.0, [[0, H.hurt], [0.4, H.down], [1.0, H.down]], { full: true, hold: true }),
+  howl: c(1.2, [[0, H.crouch], [0.3, { neck: [-0.9, 0, 0], head: [-0.4, 0, 0], jaw: [0.9, 0, 0], torso: [-0.25, 0, 0], lift: [0, 0.05, 0] }], [1.0, { neck: [-0.9, 0, 0], head: [-0.4, 0, 0], jaw: [0.9, 0, 0], torso: [-0.25, 0, 0] }], [1.2, H.crouch]], { full: true }),
+};
