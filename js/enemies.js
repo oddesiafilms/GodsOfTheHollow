@@ -5,6 +5,7 @@ import { buildHumanoid, buildHound, Animator, mat } from './rig.js';
 import { CLIPS, HOUND_CLIPS, P, humanoidLoco, houndLoco } from './anims.js';
 import { RULES, yawTo, angleDiff, turnToward, flatDist, inArc, facingAttacker } from './combat.js';
 import { sfx } from './audio.js';
+import { CREATURES, buildCreatureRig, CHOUND_CLIPS, hound2Loco } from './creature.js';
 
 const RED = new THREE.Color(1, 0.15, 0.08);
 
@@ -32,7 +33,12 @@ export class Enemy {
   }
   get hp01() { return this.hp / this.maxHp; }
   hitPoint() { return this.pos.clone().setY(this.rig.height * 0.62); }
-  near(p) { return this.pos; }   // closest point of the body to p (long creatures override this)
+  // closest point of the body to p: long bodies (bodyHalf = half their length) are a line from tail to chest
+  near(p) {
+    if (!this.bodyHalf) return this.pos;
+    const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw), t = Math.max(-this.bodyHalf, Math.min(this.bodyHalf, (p.x - this.pos.x) * fx + (p.z - this.pos.z) * fz));
+    return (this._np ||= new THREE.Vector3()).set(this.pos.x + fx * t, 0, this.pos.z + fz * t);
+  }
   origin(a) { return a.from ? this.pos.clone().add(new THREE.Vector3(Math.sin(this.yaw) * a.from, 0, Math.cos(this.yaw) * a.from)) : this.pos; }
   get player() { return this.game.player; }
   distP() { return flatDist(this.pos, this.player.pos); }
@@ -332,9 +338,12 @@ export class Hound extends Enemy {
       bite: { clip: 'bite', wind: 0.72, speed: 1.1, active: [0.37, 0.48], dmg: 18, post: 12, range: 1.9, arc: 80, lunge: 2.2, track: 5, next: 'bite', nextChance: 0.3 },
       pounce: { clip: 'pounce', wind: 0.7, speed: 1.0, active: [0.68, 0.95], dmg: 30, post: 20, range: 1.9, arc: 90, lunge: 6.0, leap: true, red: true, track: 4, weight: 1.6 },
     };
-    this.init(buildHound({ scale: 1.1 }), HOUND_CLIPS);
+    // the scanned Tripo hound when it loaded, the old stand-in otherwise
+    const real = CREATURES.hound ? buildCreatureRig('hound', 1.7) : null;
+    this.real = !!real; if (real) { this.bodyHalf = 0.45; this.radius = 0.42; real.scale = 0.75; }   // scale here only sizes its warning flashes
+    this.init(real || buildHound({ scale: 1.1 }), real ? CHOUND_CLIPS : HOUND_CLIPS);
   }
-  locoBase(dt, s) { return houndLoco(this.phase, s, this.time); }
+  locoBase(dt, s) { return this.real ? hound2Loco(this.phase, s, this.time) : houndLoco(this.phase, s, this.time); }
   moveAnim(dt) { const sp = Math.hypot(this.vel.x, this.vel.z); this.phase += dt * (4 + sp * 1.6); this.anim.update(dt, this.locoBase(dt, sp / this.runSpeed)); }
   stBroken(dt) {
     this.brake(dt, 6); this.anim.update(dt, this.locoBase(dt, 0));
