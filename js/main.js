@@ -5,6 +5,8 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { Input } from './input.js';
 import { World, LAYOUT, loadTerrainData } from './world.js';
 import { loadKit } from './kit.js';
@@ -40,6 +42,8 @@ class Game {
     const pm = new THREE.PMREMGenerator(this.renderer);
     this.scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
     this.scene.environmentIntensity = 0.45;
+    // real light: the photographed overcast sky lights the world (replaces the studio room once it loads)
+    new RGBELoader().load('assets/sky/overcast_1k.hdr', t => { t.mapping = THREE.EquirectangularReflectionMapping; this.scene.environment = pm.fromEquirectangular(t).texture; t.dispose(); });
     this.input = new Input(this.canvas);
     this.fx = new FX(this.scene, this.camera);
     this.world = new World(this.scene, this.quality);
@@ -89,6 +93,20 @@ class Game {
     this.bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth / 2, innerHeight / 2), 0.4, 0.5, 0.9);
     this.composer.addPass(this.bloom);
     this.composer.addPass(new OutputPass());
+    // final colour grade, tuned against real photos (see setLook)
+    this.grade = new ShaderPass({
+      uniforms: { tDiffuse: { value: null }, uCon: { value: 1.0 }, uSat: { value: 1.0 }, uBri: { value: 0 }, uGain: { value: new THREE.Vector3(1, 1, 1) }, uLift: { value: new THREE.Vector3(0, 0, 0) }, uVig: { value: 0.25 } },
+      vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
+      fragmentShader: `uniform sampler2D tDiffuse; uniform float uCon, uSat, uBri, uVig; uniform vec3 uGain, uLift; varying vec2 vUv;
+        void main(){ vec3 c = texture2D(tDiffuse, vUv).rgb;
+          c = (c - .5) * uCon + .5 + uBri;
+          c = mix(vec3(dot(c, vec3(.299,.587,.114))), c, uSat);
+          c = uLift + c * (uGain - uLift);
+          float v = smoothstep(.95, .3, length(vUv - .5) * 1.25); c *= mix(1. - uVig, 1., v);
+          gl_FragColor = vec4(clamp(c, 0., 1.), 1.); }` });
+    this.composer.addPass(this.grade);
+    // the look, tuned against real overcast photos with clear air fixed (tools/tune.py)
+    this.setLook({"exposure": 1.1125, "contrast": 0.9025, "saturation": 0.87, "hemi": 1.55, "sun": 2.8, "bright": 0.0325, "env": 0.5125, "fogDensity": 0.0032, "haze": 0.35, "mist": 0.35, "shafts": 0.45, "fogL": 1.0, "skyExp": 1.05});
   }
   applyQuality() {
     const hi = this.quality === 'high';
@@ -415,6 +433,22 @@ class Game {
     this.camera.lookAt(this.camLook);
   }
 
+  // every knob of the look in one place, so it can be tuned against real photos
+  setLook(p = {}) {
+    const W = this.world, s = W.skyMat.uniforms, g = this.grade.uniforms, C = (a) => new THREE.Color(a[0], a[1], a[2]);
+    if (p.exposure != null) this.renderer.toneMappingExposure = p.exposure;
+    if (p.fog) { this.scene.fog.color.copy(C(p.fog)); s.uHaze.value.copy(C(p.fog)); }
+    if (p.fogDensity != null) this.scene.fog.density = p.fogDensity;
+    if (p.fogL != null) { const c = new THREE.Color(0x75604f).multiplyScalar(p.fogL); this.scene.fog.color.copy(c); s.uHaze.value.copy(c); }
+    if (p.mist != null) W.mistMat.uniforms.amt.value = p.mist; if (p.shafts != null) W.shaftMat.uniforms.amt.value = p.shafts;
+    if (p.sun != null) W.sun.intensity = p.sun; if (p.sunColor) W.sun.color.copy(C(p.sunColor));
+    if (p.hemi != null) W.hemi.intensity = p.hemi; if (p.fill != null) W.fill.intensity = p.fill;
+    if (p.env != null) this.scene.environmentIntensity = p.env;
+    if (p.skyExp != null) s.uExp.value = p.skyExp; if (p.skySat != null) s.uSat.value = p.skySat; if (p.skyTint) s.uTint.value.copy(C(p.skyTint)); if (p.haze != null) s.uHazeAmt.value = p.haze;
+    if (p.contrast != null) g.uCon.value = p.contrast; if (p.saturation != null) g.uSat.value = p.saturation; if (p.bright != null) g.uBri.value = p.bright;
+    if (p.gain) g.uGain.value.set(...p.gain); if (p.lift) g.uLift.value.set(...p.lift); if (p.vignette != null) g.uVig.value = p.vignette;
+    this.look = { ...(this.look || {}), ...p };
+  }
   render() { if (this.quality === 'high') this.composer.render(); else this.renderer.render(this.scene, this.camera); }
 }
 

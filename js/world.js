@@ -159,19 +159,27 @@ export class World {
 
   // ---------- sky, fog, light ----------
   buildSky() {
-    const m = new THREE.ShaderMaterial({
+    // a real photographed overcast sky (Poly Haven, CC0), graded into the ashen world and hazed into the fog at the horizon
+    const tex = new THREE.TextureLoader().load('assets/sky/overcast_sky.jpg'); tex.colorSpace = THREE.SRGBColorSpace;
+    const m = this.skyMat = new THREE.ShaderMaterial({
       side: THREE.BackSide, depthWrite: false, fog: false,
-      uniforms: { sunDir: { value: new THREE.Vector3(-0.3, 0.1, -1).normalize() } },
+      uniforms: { tSky: { value: tex }, uRot: { value: 0.91 }, uExp: { value: 0.85 }, uSat: { value: 0.55 }, uTint: { value: new THREE.Color(1.0, 0.9, 0.8) },
+        uHaze: { value: new THREE.Color(0x75604f) }, uHazeAmt: { value: 0.65 }, sunDir: { value: new THREE.Vector3(-0.3, 0.38, -0.87).normalize() } },
       vertexShader: 'varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }',
-      fragmentShader: `varying vec3 vP; uniform vec3 sunDir;
-        void main(){ float h = vP.y;
-          vec3 top = vec3(.09,.09,.11), mid = vec3(.33,.25,.2), hor = vec3(.62,.41,.27), low = vec3(.24,.17,.13);
-          vec3 c = h > 0. ? mix(hor, mix(mid, top, smoothstep(.1,.65,h)), smoothstep(0.,.1,h)) : mix(hor, low, smoothstep(0.,-.2,h));
-          float s = max(dot(vP, sunDir), 0.);
-          c += vec3(1.,.58,.28) * (pow(s, 300.) * 1.6 + pow(s, 30.) * .35 + pow(s, 5.) * .1);
+      fragmentShader: `varying vec3 vP; uniform sampler2D tSky; uniform float uRot, uExp, uSat, uHazeAmt; uniform vec3 uTint, uHaze, sunDir;
+        void main(){
+          vec3 d = normalize(vP);
+          float lon = atan(d.x, -d.z) + uRot, lat = asin(clamp(d.y, -1., 1.));
+          vec2 uv = vec2(fract(.5 + lon / 6.2831853), .5 + lat / 3.14159265);
+          vec3 c = texture2D(tSky, uv).rgb;
+          if (d.y < 0.) c = texture2D(tSky, vec2(uv.x, .5)).rgb;   // below the horizon: the haze line
+          c = mix(vec3(dot(c, vec3(.299,.587,.114))), c, uSat) * uTint * uExp;
+          float s = max(dot(d, sunDir), 0.);
+          c += vec3(1., .6, .32) * (pow(s, 40.) * .35 + pow(s, 6.) * .12) * uExp;
+          c = mix(c, uHaze, uHazeAmt * (1. - smoothstep(0.0, 0.35, d.y)));
           gl_FragColor = vec4(c, 1.); }`,
     });
-    this.sky = new THREE.Mesh(new THREE.SphereGeometry(480, 32, 16), m); this.scene.add(this.sky);
+    this.sky = new THREE.Mesh(new THREE.SphereGeometry(480, 48, 24), m); this.scene.add(this.sky);
     this.scene.fog = new THREE.FogExp2(0x75604f, 0.0062);
   }
   buildLights(quality) {
@@ -187,7 +195,7 @@ export class World {
     for (const x of [-30, 0, 30]) { const l = new THREE.PointLight(0xff5a18, 260, 70, 1.6); l.position.set(x, LAYOUT.gorge.floor + 6, LAYOUT.emberZ(x)); this.scene.add(l); this.emberLights.push(l); }
   }
   followShadow(p) {
-    this.sun.position.set(p.x - 10, 22, p.z - 26); this.sun.target.position.set(p.x, 0, p.z);
+    this.sun.position.set(p.x - 10, 11.5, p.z - 26); this.sun.target.position.set(p.x, 0, p.z);
     this.fill.position.set(p.x + 8, 10, p.z + 24); this.fill.target.position.set(p.x, 0, p.z);
   }
 
@@ -224,7 +232,7 @@ export class World {
           float far = smoothstep(60., 180., length(vWP - cameraPosition));
           vec3 soil = mix(texture2D(tSoil, vWP.xz/5.).rgb, texture2D(tSoil, vWP.xz/27.).rgb, .35 + far*.4);
           vec3 grav = mix(texture2D(tGravel, vWP.xz/4.).rgb, texture2D(tGravel, vWP.xz/19.).rgb, .3 + far*.4);
-          vec3 ash = mix(soil, vec3(dot(soil, vec3(.333))) * 1.25, .7);
+          vec3 ash = mix(soil, vec3(dot(soil, vec3(.333))) * .85, .6);
           vec3 rk = mix(tri(tRock, vWP, wn, 14.), tri(tRock, vWP, wn, 47.), .3 + far*.4);
           rk = mix(vec3(dot(rk, vec3(.299,.587,.114))), rk, .45) * .9;
           vec3 col = mix(soil, grav, mk.g*.85);
@@ -236,7 +244,7 @@ export class World {
           float ez = abs(vWP.z - (-44. + sin(vWP.x/37.)*14.));
           col += vec3(.9,.28,.05) * (1.-smoothstep(5.,20.,ez)) * deep * .35;
           col = mix(vec3(dot(col, vec3(.299,.587,.114))), col, .7);
-          col *= mix(1., mk.a, .8) * .95;
+          col *= mix(1., mk.a, .8) * .78;
           diffuseColor.rgb *= col;`)
         .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
           { vec2 tuv2 = vec2((vWP.x + uSize*.5)/uSize, (vWP.z - uCZ + uSize*.5)/uSize);
@@ -575,13 +583,13 @@ export class World {
   // drifting sheets of mist filling the gorge below the bridge
   buildMist() {
     this.mistMat = new THREE.ShaderMaterial({
-      transparent: true, depthWrite: false, uniforms: { t: { value: 0 }, col: { value: new THREE.Color(0x8a7462) } },
+      transparent: true, depthWrite: false, uniforms: { t: { value: 0 }, amt: { value: 1 }, col: { value: new THREE.Color(0x8a7462) } },
       vertexShader: 'varying vec2 vU; varying vec3 vW; void main(){ vU = uv; vec4 w = modelMatrix*vec4(position,1.); vW = w.xyz; gl_Position = projectionMatrix*viewMatrix*w; }',
-      fragmentShader: `varying vec2 vU; varying vec3 vW; uniform float t; uniform vec3 col; ${NOISE_GLSL}
+      fragmentShader: `varying vec2 vU; varying vec3 vW; uniform float t, amt; uniform vec3 col; ${NOISE_GLSL}
         void main(){ vec2 p = vW.xz*.018 + vec2(t*.01, t*.004);
           float v = n(p)*.5 + n(p*2.3+3.)*.3 + n(p*5.1)*.2;
           float edge = smoothstep(0.,.15,vU.x)*smoothstep(1.,.85,vU.x)*smoothstep(0.,.2,vU.y)*smoothstep(1.,.8,vU.y);
-          gl_FragColor = vec4(col, smoothstep(.35,.8,v) * .5 * edge); }`,
+          gl_FragColor = vec4(col, smoothstep(.35,.8,v) * .5 * edge * amt); }`,
     });
     for (const y of [-30, -21, -13]) {
       const pl = new THREE.Mesh(new THREE.PlaneGeometry(600, 86), this.mistMat); pl.rotation.x = -Math.PI / 2; pl.position.set(0, y, -43);
@@ -629,9 +637,9 @@ export class World {
   // faint shafts of sunlight breaking through the smoke over the capital
   buildLightShafts() {
     this.shaftMat = new THREE.ShaderMaterial({
-      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, uniforms: { t: { value: 0 } },
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, uniforms: { t: { value: 0 }, amt: { value: 1 } },
       vertexShader: 'varying vec2 vU; void main(){ vU = uv; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }',
-      fragmentShader: 'varying vec2 vU; uniform float t; void main(){ float a = smoothstep(0.,.5,vU.x)*smoothstep(1.,.5,vU.x) * smoothstep(0.,.4,vU.y) * (1.-vU.y*.6); gl_FragColor = vec4(1.,.7,.4, a*(.09+.03*sin(t*.3+vU.y*3.))); }',
+      fragmentShader: 'varying vec2 vU; uniform float t, amt; void main(){ float a = smoothstep(0.,.5,vU.x)*smoothstep(1.,.5,vU.x) * smoothstep(0.,.4,vU.y) * (1.-vU.y*.6); gl_FragColor = vec4(1.,.7,.4, a*(.09+.03*sin(t*.3+vU.y*3.))*amt); }',
     });
     const r = rand(5);
     for (let i = 0; i < 6; i++) {
