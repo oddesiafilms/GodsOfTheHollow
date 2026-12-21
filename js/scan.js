@@ -1,0 +1,55 @@
+// Real photo-scanned models (Poly Haven, CC0), reduced in Blender for the game. They keep their own scanned textures.
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+
+export const SCAN = {};
+export const SCAN_NAMES = ['gothic_statue', 'namaqualand_cliff_01', 'namaqualand_cliff_02', 'namaqualand_boulder_02', 'namaqualand_boulder_03', 'namaqualand_boulder_05',
+  'rock_07', 'rock_09', 'dead_tree_trunk_02', 'tree_stump_01', 'tree_stump_02', 'dead_quiver_trunk', 'large_castle_door', 'kite_shield', 'wooden_barrels_01',
+  'wooden_crate_01', 'dry_branches_medium_01', 'root_cluster_01'];
+
+// one shared colour grade so scans from different shoots sit in the same ashen world
+const GRADE = { sat: 0.7, tint: new THREE.Color(0xd9d0c4) };
+const TINT = { dead_quiver_trunk: 0x3c332c, dead_tree_trunk_02: 0x6a5e54, tree_stump_01: 0x6a5e54, tree_stump_02: 0x6a5e54, root_cluster_01: 0x5a5048, dry_branches_medium_01: 0x5a5048,
+  namaqualand_cliff_01: 0x9a948e, namaqualand_cliff_02: 0x9a948e, namaqualand_boulder_02: 0x8c8782, namaqualand_boulder_03: 0x8c8782, namaqualand_boulder_05: 0x8c8782, gothic_statue: 0xb0aaa2 };
+const ROCKY = new Set(['namaqualand_cliff_01', 'namaqualand_cliff_02', 'namaqualand_boulder_02', 'namaqualand_boulder_03', 'namaqualand_boulder_05', 'gothic_statue']);
+function grade(m, name) {
+  m = m.clone(); m.color.multiply(GRADE.tint); if (TINT[name]) m.color.multiply(new THREE.Color(TINT[name]));
+  const sat = ROCKY.has(name) ? 0.35 : GRADE.sat;
+  m.onBeforeCompile = sh => {
+    sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+      diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(.299, .587, .114))), diffuseColor.rgb, ${sat.toFixed(2)});`);
+  };
+  if (m.normalMap) m.normalScale.set(1, 1);
+  return m;
+}
+
+export async function loadScans() {
+  const draco = new DRACOLoader(); draco.setDecoderPath('vendor/three/addons/libs/draco/gltf/');
+  const gl = new GLTFLoader(); gl.setDRACOLoader(draco);
+  await Promise.all(SCAN_NAMES.map(async n => {
+    try {
+      const g = await gl.loadAsync(`assets/scan/${n}.glb`);
+      g.scene.updateMatrixWorld(true);
+      const parts = [];
+      g.scene.traverse(o => { if (o.isMesh) { const geo = o.geometry.clone(); geo.applyMatrix4(o.matrixWorld); parts.push({ geo, mat: grade(o.material, n) }); } });
+      SCAN[n] = parts;
+    } catch (e) { console.warn('scan failed', n, e); }
+  }));
+}
+
+export function placeScan(scene, name, items, { shadow = true, receive = true } = {}) {
+  const parts = SCAN[name]; if (!parts || !items.length) return [];
+  const M = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), p = new THREE.Vector3(), s = new THREE.Vector3(), out = [];
+  for (const part of parts) {
+    const im = new THREE.InstancedMesh(part.geo, part.mat, items.length);
+    items.forEach((it, i) => {
+      e.set(it.rx || 0, it.ry || 0, it.rz || 0, 'YXZ'); q.setFromEuler(e);
+      const k = it.s ?? 1;
+      M.compose(p.set(it.x, it.y, it.z), q, s.set(k * (it.sx ?? 1), k * (it.sy ?? 1), k * (it.sz ?? 1))); im.setMatrixAt(i, M);
+    });
+    im.castShadow = shadow; im.receiveShadow = receive; im.computeBoundingSphere();
+    scene.add(im); out.push(im);
+  }
+  return out;
+}

@@ -41,9 +41,9 @@ function tex(name, srgb) {
 }
 
 // World-space triplanar material: colour and normal map projected along the three axes and blended by the surface normal.
-export function triMaterial(texName, { color = 0xffffff, scale = 3, rough = 0.92, metal = 0, normal = 0.8, vertexColors = true, contrast = 1 } = {}) {
+export function triMaterial(texName, { color = 0xffffff, scale = 3, rough = 0.92, metal = 0, normal = 0.8, vertexColors = true, contrast = 1, gain = 1, sat = 0.7 } = {}) {
   const m = new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal, vertexColors });
-  const U = { tC: { value: tex(texName + '_c', true) }, tN: { value: tex(texName + '_n', false) }, uS: { value: scale }, uNS: { value: normal }, uK: { value: contrast } };
+  const U = { tC: { value: tex(texName + '_c', true) }, tN: { value: tex(texName + '_n', false) }, uS: { value: scale }, uNS: { value: normal }, uK: { value: contrast }, uG: { value: gain }, uSat: { value: sat } };
   m.onBeforeCompile = sh => {
     Object.assign(sh.uniforms, U);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vTP; varying vec3 vTN;')
@@ -54,17 +54,17 @@ export function triMaterial(texName, { color = 0xffffff, scale = 3, rough = 0.92
         #endif
         vTP = (modelMatrix * tp).xyz; vTN = normalize(mat3(modelMatrix) * tn);`);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-        varying vec3 vTP; varying vec3 vTN; uniform sampler2D tC, tN; uniform float uS, uNS, uK;`)
+        varying vec3 vTP; varying vec3 vTN; uniform sampler2D tC, tN; uniform float uS, uNS, uK, uG, uSat;`)
       .replace('#include <map_fragment>', `
         vec3 tw = pow(abs(vTN), vec3(4.)); tw /= (tw.x + tw.y + tw.z);
         vec3 tcol = texture2D(tC, vTP.zy / uS).rgb * tw.x + texture2D(tC, vTP.xz / uS).rgb * tw.y + texture2D(tC, vTP.xy / uS).rgb * tw.z;
-        tcol = mix(vec3(dot(tcol, vec3(.333))), tcol, 1.) ; tcol = mix(vec3(.42, .39, .36), tcol, uK);
+        tcol = mix(vec3(dot(tcol, vec3(.299, .587, .114))), tcol, uSat); tcol = mix(vec3(dot(tcol, vec3(.333))), tcol, 1.) * mix(1., 1., uK);
         #if defined( USE_COLOR_ALPHA )
           diffuseColor.rgb *= pow(max(vColor.rgb, vec3(0.02)), vec3(0.5)) / max(vColor.rgb, vec3(0.02));   // baked AO was stored linear; lift it back
         #elif defined( USE_COLOR )
           diffuseColor.rgb *= pow(max(vColor, vec3(0.02)), vec3(0.5)) / max(vColor, vec3(0.02));
         #endif
-        diffuseColor.rgb *= tcol * 1.7;`)
+        diffuseColor.rgb *= tcol * uG;`)
       .replace('#include <normal_fragment_maps>', `
         { vec3 nx = texture2D(tN, vTP.zy / uS).xyz * 2. - 1., ny = texture2D(tN, vTP.xz / uS).xyz * 2. - 1., nz = texture2D(tN, vTP.xy / uS).xyz * 2. - 1.;
           vec3 wn = normalize(vTN);
@@ -77,15 +77,16 @@ export function triMaterial(texName, { color = 0xffffff, scale = 3, rough = 0.92
 let MATS = null;
 export function kitMaterials() {
   if (MATS) return MATS;
+  // every surface is a real photographed material (Poly Haven, CC0), projected in world space
   MATS = {
-    stone: triMaterial('ashlar', { color: 0xc4b8a6, scale: 2.6, normal: 0.5 }),
-    flag: triMaterial('stone', { color: 0xb0a496, scale: 3.0, normal: 0.7, vertexColors: false, contrast: 0.62 }),
-    cliff: triMaterial('rock', { color: 0xa89c8e, scale: 9, normal: 0.55 }),
-    stoneDark: triMaterial('ashlar', { color: 0x8c847a, scale: 2.8, normal: 0.5 }),
-    wood: triMaterial('wood', { color: 0x9a8a7a, scale: 1.6, normal: 0.5 }),
-    iron: triMaterial('iron', { color: 0x8a8580, scale: 1.2, rough: 0.6, metal: 0.55, normal: 0.4 }),
-    roof: triMaterial('stone', { color: 0x6a5c52, scale: 1.3, normal: 0.7 }),
-    plaster: triMaterial('soil', { color: 0xd8ccb6, scale: 2.2, normal: 0.25 }),
+    stone: triMaterial('ph_stone', { color: 0x9c958c, scale: 2.4, normal: 0.9 }),
+    stoneDark: triMaterial('ph_stone', { color: 0x6e6861, scale: 2.8, normal: 0.9 }),
+    flag: triMaterial('ph_flag', { color: 0xa39d95, scale: 3.4, normal: 1.0, vertexColors: false }),
+    cliff: triMaterial('ph_cliff', { color: 0xc8c0b6, scale: 5, normal: 1.0 }),
+    wood: triMaterial('ph_wood', { color: 0xb8a898, scale: 1.8, normal: 0.8 }),
+    iron: triMaterial('ph_iron', { color: 0x8a8580, scale: 1.4, rough: 0.7, metal: 0.4, normal: 0.6 }),
+    roof: triMaterial('ph_roof', { color: 0x948a82, scale: 2.2, normal: 1.0 }),
+    plaster: triMaterial('ph_plaster', { color: 0xb8ae9e, scale: 2.6, normal: 0.6 }),
   };
   return MATS;
 }

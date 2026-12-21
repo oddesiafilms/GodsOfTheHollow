@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { mat } from './rig.js';
 import { dot } from './fx.js';
 import { KIT, placeKit, kitMaterials, kitGroup } from './kit.js';
+import { SCAN, placeScan } from './scan.js';
 
 export const LAYOUT = {
   deckHalfW: 6.6, deckStart: 8, deckEnd: -95,
@@ -199,12 +200,12 @@ export class World {
     for (let i = 0; i < pos.count; i++) { const x = pos.getX(i), z = pos.getZ(i) + cz; pos.setZ(i, z); pos.setY(i, heightAt(x, z)); }
     g.computeVertexNormals();
     const L = new THREE.TextureLoader(), T = (f, srgb = true) => { const t = L.load(f); if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; return t; };
-    const masks = L.load('assets/terrain/terrain_m.png'); masks.colorSpace = THREE.NoColorSpace;
-    const tnorm = L.load('assets/terrain/terrain_n.jpg'); tnorm.colorSpace = THREE.NoColorSpace;
+    const masks = L.load('assets/terrain/terrain_m.png'); masks.colorSpace = THREE.NoColorSpace; masks.flipY = false;   // rows run along +z, like the heightmap
+    const tnorm = L.load('assets/terrain/terrain_n.jpg'); tnorm.colorSpace = THREE.NoColorSpace; tnorm.flipY = false;
     const U = {
       tMask: { value: masks }, tTN: { value: tnorm },
-      tRock: { value: T('assets/tex/rock_c.jpg') }, tSoil: { value: T('assets/tex/soil_c.jpg') }, tGravel: { value: T('assets/tex/gravel_c.jpg') },
-      tRockN: { value: T('assets/tex/rock_n.jpg', false) },
+      tRock: { value: T('assets/tex/ph_cliff_c.jpg') }, tSoil: { value: T('assets/tex/ph_ground_c.jpg') }, tGravel: { value: T('assets/tex/ph_scree_c.jpg') },
+      tRockN: { value: T('assets/tex/ph_cliff_n.jpg', false) },
       uSize: { value: W }, uCZ: { value: cz },
     };
     const m = new THREE.MeshStandardMaterial({ roughness: 0.95, metalness: 0 });
@@ -221,26 +222,29 @@ export class World {
           vec4 mk = texture2D(tMask, tuv);
           vec3 wn = normalize(texture2D(tTN, tuv).xyz*2.-1.);
           float far = smoothstep(60., 180., length(vWP - cameraPosition));
-          vec3 soil = mix(texture2D(tSoil, vWP.xz/7.).rgb, texture2D(tSoil, vWP.xz/31.).rgb, .45);
-          vec3 grav = texture2D(tGravel, vWP.xz/3.5).rgb * .72;
-          vec3 ash = mix(soil, vec3(.33,.31,.29), .55) * (.9 + .2*texture2D(tSoil, vWP.xz/2.).r);
-          vec3 rk = mix(tri(tRock, vWP, wn, 9.), tri(tRock, vWP, wn, 37.), .4 + far*.4);
+          vec3 soil = mix(texture2D(tSoil, vWP.xz/5.).rgb, texture2D(tSoil, vWP.xz/27.).rgb, .35 + far*.4);
+          vec3 grav = mix(texture2D(tGravel, vWP.xz/4.).rgb, texture2D(tGravel, vWP.xz/19.).rgb, .3 + far*.4);
+          vec3 ash = mix(soil, vec3(dot(soil, vec3(.333))) * 1.25, .7);
+          vec3 rk = mix(tri(tRock, vWP, wn, 14.), tri(tRock, vWP, wn, 47.), .3 + far*.4);
+          rk = mix(vec3(dot(rk, vec3(.299,.587,.114))), rk, .45) * .9;
           vec3 col = mix(soil, grav, mk.g*.85);
           col = mix(col, ash, mk.b);
-          col = mix(col, rk, smoothstep(.15,.6,mk.r));
+          col = mix(col, rk, max(smoothstep(.15,.6,mk.r), smoothstep(.8,.5,wn.y)));
           // the gorge floor is burnt black, glowing near the river of embers
           float deep = smoothstep(-18., -34., vWP.y);
           col = mix(col, col*vec3(.45,.38,.34), deep);
           float ez = abs(vWP.z - (-44. + sin(vWP.x/37.)*14.));
           col += vec3(.9,.28,.05) * (1.-smoothstep(5.,20.,ez)) * deep * .35;
-          col *= mix(1., mk.a, .85) * .62;
+          col = mix(vec3(dot(col, vec3(.299,.587,.114))), col, .7);
+          col *= mix(1., mk.a, .8) * .95;
           diffuseColor.rgb *= col;`)
         .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
           { vec2 tuv2 = vec2((vWP.x + uSize*.5)/uSize, (vWP.z - uCZ + uSize*.5)/uSize);
             vec3 wn2 = normalize(texture2D(tTN, tuv2).xyz*2.-1.);
             vec3 b = pow(abs(wn2), vec3(4.)); b /= (b.x+b.y+b.z);
-            vec3 d = (texture2D(tRockN, vWP.zy/9.).xyz*2.-1.)*b.x + (texture2D(tRockN, vWP.xz/9.).xyz*2.-1.)*b.y + (texture2D(tRockN, vWP.xy/9.).xyz*2.-1.)*b.z;
-            wn2 = normalize(wn2 + vec3(d.x, 0., d.y) * .45 * smoothstep(.2,.7,texture2D(tMask, tuv2).r));
+            vec3 nX = texture2D(tRockN, vWP.zy/14.).xyz*2.-1., nY = texture2D(tRockN, vWP.xz/14.).xyz*2.-1., nZ = texture2D(tRockN, vWP.xy/14.).xyz*2.-1.;
+            vec3 d = vec3(0., nX.y, nX.x)*b.x + vec3(nY.x, 0., nY.y)*b.y + vec3(nZ.x, nZ.y, 0.)*b.z;
+            wn2 = normalize(wn2 + d * .9 * max(smoothstep(.2,.7,texture2D(tMask, tuv2).r), smoothstep(.8,.5,wn2.y)));
             normal = normalize((viewMatrix * vec4(wn2, 0.)).xyz); }`);
     };
     this.terrain = new THREE.Mesh(g, m); this.terrain.receiveShadow = true; this.scene.add(this.terrain);
@@ -278,7 +282,7 @@ export class World {
     const g = new THREE.PlaneGeometry(700, 16, 140, 1); g.rotateX(-Math.PI / 2);
     const p = g.attributes.position;
     for (let i = 0; i < p.count; i++) { const x = p.getX(i); p.setZ(i, p.getZ(i) + LAYOUT.riverZ(x)); p.setY(i, -1.15); }
-    this.waterMat = new THREE.MeshStandardMaterial({ color: 0x080706, roughness: 0.32, metalness: 0, transparent: true, opacity: 0.97, envMapIntensity: 0.12 });
+    this.waterMat = new THREE.MeshStandardMaterial({ color: 0x0b0a09, roughness: 0.62, metalness: 0, transparent: true, opacity: 0.97, envMapIntensity: 0.04 });
     const w = new THREE.Mesh(g, this.waterMat); w.receiveShadow = true; this.scene.add(w);
   }
 
@@ -317,14 +321,19 @@ export class World {
       for (let z = L.deckStart - 6; z > L.deckEnd; z -= 12) {
         const broken = r() < 0.4, x = side * (L.deckHalfW - 0.7);
         if (broken) bro.push({ x, y: 0, z, ry: r() * 6.28 });
-        else { pil.push({ x, y: 0, z }); sta.push({ x, y: 7.54, z, ry: -side * Math.PI / 2 }); }
+        else { pil.push({ x, y: 0, z }); sta.push({ x, y: 7.54, z, ry: -side * Math.PI / 2, s: 1.75 }); }
         this.obstacles.push({ x, z, r: 0.95 });
       }
     }
-    placeKit(this.scene, 'parapet', par); placeKit(this.scene, 'pillar', pil); placeKit(this.scene, 'pillar_broken', bro); placeKit(this.scene, 'statue', sta);
+    placeKit(this.scene, 'parapet', par); placeKit(this.scene, 'pillar', pil); placeKit(this.scene, 'pillar_broken', bro);
+    if (SCAN.gothic_statue) placeScan(this.scene, 'gothic_statue', sta); else placeKit(this.scene, 'statue', sta);
     // one statue has fallen across the deck
-    placeKit(this.scene, 'statue', [{ x: 2.2, y: 0.55, z: -40, rx: -Math.PI / 2 + 0.06, rz: 0.75, ry: 0 }]);
+    placeScan(this.scene, 'gothic_statue', [{ x: 2.4, y: 0.75, z: -40, ry: 0.75, rx: -Math.PI / 2 + 0.08, s: 1.75 }]);
     this.obstacles.push({ x: 1.3, z: -41.2, r: 0.8 }, { x: 2.2, z: -40, r: 0.8 }, { x: 3.1, z: -38.8, r: 0.8 });
+  }
+  boulders(lists, shadow) {   // scanned boulders; kit-style items (kit rocks were ~2.5 m across)
+    const names = ['namaqualand_boulder_02', 'namaqualand_boulder_03', 'namaqualand_boulder_05'], mul = [1.0, 0.9, 1.6];
+    lists.forEach((l, k) => placeScan(this.scene, names[k], l.map(it => ({ ...it, s: (it.s ?? 1) * mul[k], rx: (it.rx || 0) * 0.3, rz: (it.rz || 0) * 0.3 })), { shadow }));
   }
   addStatue(x, y, z, side) { placeKit(this.scene, 'statue', [{ x, y, z, ry: -side * Math.PI / 2 }]); }
 
@@ -348,6 +357,7 @@ export class World {
     // city wall with the great gate and its towers, all from the Blender kit
     const gz = P.z - P.r - 3;
     placeKit(this.scene, 'gatehouse', [{ x: 0, y: 0, z: gz }]);
+    placeScan(this.scene, 'large_castle_door', [{ x: 0, y: 0, z: gz - 1.2, sx: 3.9, sy: 4.05, sz: 1.5 }], { shadow: false });
     const walls = [], towers = [];
     for (const sx of [-1, 1]) {
       for (let k = 0; k < 5; k++) (k < 2 ? walls : (this._wlo ||= [])).push({ x: sx * (19.2 + k * 12), y: 0, z: gz, ry: 0 });
@@ -367,7 +377,7 @@ export class World {
       const s = 0.5 + r() * 1.6;
       ((this._rk ||= [[], [], []])[i % 3]).push({ x, y: heightAt(x, z) + s * 0.15, z, s: s * 0.8, rx: r() * 0.4, ry: r() * 6.28, rz: r() * 0.4 });
     }
-    ['rock_a', 'rock_b', 'rock_c'].forEach((n, k) => placeKit(this.scene, n, this._rk[k], { slot: 'cliff', shadow: false }));
+    this.boulders(this._rk, false);
   }
 
   // ---------- the burned capital on its hill ----------
@@ -441,28 +451,26 @@ export class World {
 
   // ---------- dead trees on the plateaus and the gorge floor ----------
   buildForest() {
-    const trunk = new THREE.CylinderGeometry(0.12, 0.3, 1, 5); trunk.translate(0, 0.5, 0);
-    const branch = new THREE.CylinderGeometry(0.04, 0.12, 1, 4); branch.translate(0, 0.5, 0);
-    const bark = new THREE.MeshStandardMaterial({ color: 0x241c17, roughness: 1 });
-    const N = 520, T = new THREE.InstancedMesh(trunk, bark, N), B = new THREE.InstancedMesh(branch, bark, N * 3);
-    const r = rand(33), M = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), p = new THREE.Vector3(), s = new THREE.Vector3();
-    let n = 0, nb = 0;
-    for (let i = 0; i < N * 4 && n < N; i++) {
+    // scanned dead trunks, stumps, fallen logs and root clusters
+    const r = rand(33), trees = [], stumps = [[], []], logs = [], roots = [], branches = [];
+    for (let i = 0; i < 2400 && trees.length < 420; i++) {
       const x = (r() - 0.5) * 520, z = 80 - r() * 260;
       if (Math.abs(x) < 12 && z > -100 && z < 22) continue;
       if (Math.hypot(x, z + 120) < 34) continue;
       if (Math.abs(z - LAYOUT.riverZ(x)) < 7 || Math.abs(z - LAYOUT.emberZ(x)) < 9) continue;
       const y = heightAt(x, z);
       if (y > 40) continue;
-      const h = (y < -25 ? 6 : 4) + r() * 6;
-      e.set((r() - 0.5) * 0.25, r() * 6, (r() - 0.5) * 0.25); q.setFromEuler(e);
-      M.compose(p.set(x, y - 0.2, z), q, s.set(1 + h * 0.05, h, 1 + h * 0.05)); T.setMatrixAt(n++, M);
-      for (let k = 0; k < 3; k++) {
-        e.set(0.7 + r() * 0.6, r() * 6.3, 0); q.setFromEuler(e);
-        M.compose(p.set(x, y + h * (0.45 + k * 0.17), z), q, s.set(1, h * (0.35 - k * 0.07), 1)); B.setMatrixAt(nb++, M);
-      }
+      const h = (y < -25 ? 3.5 : 2.6) + r() * 2.4, pick = r();
+      if (pick < 0.62) trees.push({ x, y: y - 0.3, z, s: h, ry: r() * 6.28, rx: (r() - 0.5) * 0.15, rz: (r() - 0.5) * 0.15 });
+      else if (pick < 0.8) stumps[i % 2].push({ x, y: y - 0.1, z, s: 0.8 + r() * 0.9, ry: r() * 6.28 });
+      else if (pick < 0.9) logs.push({ x, y: y - 0.25, z, s: 0.8 + r() * 0.6, ry: r() * 6.28 });
+      else if (pick < 0.95) roots.push({ x, y: y - 0.3, z, s: 0.6 + r() * 0.6, ry: r() * 6.28 });
+      else branches.push({ x, y: y - 0.05, z, s: 1 + r(), ry: r() * 6.28 });
     }
-    T.count = n; B.count = nb; T.castShadow = true; this.scene.add(T); this.scene.add(B);
+    placeScan(this.scene, 'dead_quiver_trunk', trees, { shadow: false });
+    placeScan(this.scene, 'tree_stump_01', stumps[0], { shadow: false }); placeScan(this.scene, 'tree_stump_02', stumps[1], { shadow: false });
+    placeScan(this.scene, 'dead_tree_trunk_02', logs, { shadow: false }); placeScan(this.scene, 'root_cluster_01', roots, { shadow: false });
+    placeScan(this.scene, 'dry_branches_medium_01', branches, { shadow: false });
   }
 
   buildProps() {
@@ -486,12 +494,12 @@ export class World {
       const s = 0.2 + r() * 0.5;
       rk[i % 3].push({ x: (r() - 0.5) * 12, y: s * 0.2, z: 4 - r() * 95, s: s * 0.6, rx: r() * 3, ry: r() * 3, rz: r() * 3 });
     }
-    ['rock_a', 'rock_b', 'rock_c'].forEach((n, k) => placeKit(this.scene, n, rk[k], { slot: 'cliff' }));
+    this.boulders(rk, true);
     rk.forEach(a => a.length = 0);
     for (let i = 0; i < 140; i++) {   // boulders on the gorge floor and the slopes
       const x = (r() - 0.5) * 300, z = 10 - r() * 110;
       if (Math.abs(x) < 9) continue;
-      const y = heightAt(x, z), s = 1.2 + r() * r() * 5;
+      const y = heightAt(x, z), s = 0.7 + r() * r() * 1.8;
       rk[i % 3].push({ x, y: y - s * 0.25, z, s, rx: (r() - 0.5) * 0.5, ry: r() * 6.28, rz: (r() - 0.5) * 0.5 });
     }
     // rock outcrops breaking out of both gorge walls
@@ -501,16 +509,17 @@ export class World {
       if (Math.abs(x) < 10) continue;
       const z = near ? GZ.near - 1 - r() * 9 : GZ.far + 1 + r() * 9, y = heightAt(x, z);
       if (y > -2 || y < GZ.floor + 3) continue;
-      const s = 2.5 + r() * 5;
-      rk[i % 3].push({ x, y, z, s, sx: 1.3, sy: 0.8 + r() * 0.6, rx: (r() - 0.5) * 0.8, ry: r() * 6.28, rz: (r() - 0.5) * 0.8 });
+      const s = 0.7 + r() * 0.9;
+      (this._cl ||= [[], []])[i % 2].push({ x, y: y - 1.5 * s, z, s, rx: (r() - 0.5) * 0.3, ry: (near ? Math.PI : 0) + (r() - 0.5) * 0.8, rz: (r() - 0.5) * 0.3 });
     }
-    ['rock_a', 'rock_b', 'rock_c'].forEach((n, k) => placeKit(this.scene, n, rk[k], { slot: 'cliff', shadow: false }));
+    this.boulders(rk, false);
+    placeScan(this.scene, 'namaqualand_cliff_01', this._cl[0], { shadow: false }); placeScan(this.scene, 'namaqualand_cliff_02', this._cl[1], { shadow: false });
     // dry grass and weeds pushing up through the cracks
-    const gtex = (() => { const cv = document.createElement('canvas'); cv.width = 64; cv.height = 64; const g = cv.getContext('2d'); g.strokeStyle = '#8a7a52'; g.lineWidth = 2.2;
-      for (let i = 0; i < 14; i++) { const x = 8 + Math.random() * 48; g.beginPath(); g.moveTo(32 + (x - 32) * 0.3, 64); g.quadraticCurveTo(x, 40, x + (Math.random() - 0.5) * 20, 8 + Math.random() * 20); g.stroke(); } return new THREE.CanvasTexture(cv); })();
-    const gm = new THREE.MeshStandardMaterial({ map: gtex, alphaTest: 0.4, side: THREE.DoubleSide, color: 0x9a8a62, roughness: 1 });
+    const gtex = (() => { const cv = document.createElement('canvas'); cv.width = 64; cv.height = 64; const g = cv.getContext('2d'); g.strokeStyle = '#6e6450'; g.lineWidth = 1.1;
+      for (let i = 0; i < 22; i++) { const x = 8 + Math.random() * 48; g.beginPath(); g.moveTo(32 + (x - 32) * 0.3, 64); g.quadraticCurveTo(x, 40, x + (Math.random() - 0.5) * 20, 8 + Math.random() * 20); g.stroke(); } return new THREE.CanvasTexture(cv); })();
+    const gm = new THREE.MeshStandardMaterial({ map: gtex, alphaTest: 0.4, side: THREE.DoubleSide, color: 0x7a7060, roughness: 1 });
     const blade = new THREE.PlaneGeometry(0.55, 0.6); blade.translate(0, 0.3, 0);
-    const G = 700, gA = new THREE.InstancedMesh(blade, gm, G), gB = new THREE.InstancedMesh(blade, gm, G);
+    const G = 260, gA = new THREE.InstancedMesh(blade, gm, G), gB = new THREE.InstancedMesh(blade, gm, G);
     const M = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), p = new THREE.Vector3(), sc = new THREE.Vector3();
     for (let i = 0; i < G; i++) {
       let x, z; const u = r();
