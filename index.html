@@ -43,7 +43,7 @@
 <div id="touch" class="hidden">
   <div id="stickZone"></div>
   <div id="stickBase" class="hidden"><div id="stickKnob"></div></div>
-  <div id="swipeHint">swipe &uarr; &darr; for moves</div>
+  <div id="swipeHint">swipe to dodge &middot; swipe on attack for moves</div>
   <button class="tbtn" id="bAttack" data-act="attack" aria-label="Attack">
     <svg viewBox="0 0 24 24"><path d="M19.5 3.5l1 1L9.5 15.5 7 16.5l1-2.5z"/><path d="M6 13.5l4.5 4.5M4.5 18l1.5 1.5M5.2 16.8L3 19"/></svg><span>Attack</span></button>
   <button class="tbtn" id="bGuard" data-act="guard" aria-label="Guard">
@@ -136,17 +136,23 @@
       <section><h3>Flips</h3>
         <dl>
           <dt>Roll</dt><dd><b>Dodge</b></dd>
-          <dt>Backflip</dt><dd>Double-tap <b>Dodge</b></dd>
+          <dt>Backflip</dt><dd>Double-tap <b>Dodge</b>, or swipe back twice</dd>
           <dt>Side flip</dt><dd>Locked on: stick sideways + <b>Dodge</b></dd>
           <dt>Vault</dt><dd>Locked on, close: stick toward them + <b>Dodge</b>. Flip over and hit their back</dd>
           <dt>Spin Slash</dt><dd><b>Attack</b> right after any roll or flip</dd>
         </dl></section>
-      <section><h3>Swipes <small>(right side of the screen)</small></h3>
+      <section><h3>Swipes <small>(open screen, right side)</small></h3>
         <dl>
-          <dt>Swipe up</dt><dd>Close: <b>Launcher</b>, throws them in the air. Far: <b>Dash Stab</b></dd>
+          <dt>Swipe back</dt><dd>Dodge backward. Twice quickly: <b>Backflip</b></dd>
+          <dt>Swipe forward</dt><dd><b>Rolling Slash</b>, a forward roll into a rising cut</dd>
+          <dt>Swipe left / right</dt><dd>Dodge to that side (a side flip when locked on)</dd>
+        </dl>
+        <h3 style="margin-top:12px">Attack-button swipes</h3>
+        <dl>
+          <dt>Swipe up on Attack</dt><dd>Close: <b>Launcher</b>, throws them in the air. Far: <b>Dash Stab</b></dd>
           <dt>In the air</dt><dd>Tap <b>Attack</b> to spin-slash; the third hit slams them down</dd>
-          <dt>Swipe down</dt><dd><b>Flip Slam</b>, a somersault overhead strike</dd>
-          <dt>Swipe sideways</dt><dd>Switch lock-on target</dd>
+          <dt>Swipe down on Attack</dt><dd><b>Flip Slam</b>, a somersault overhead strike</dd>
+          <dt>Lock</dt><dd>Tap to lock on, tap again to switch target, hold to let go</dd>
         </dl></section>
       <section><h3>Ashen Arts <small>(fill with hits and parries)</small></h3>
         <dl>
@@ -163,6 +169,8 @@
   </div>
 </div>
 
+<div id="objective" class="hidden"><span class="lbl">Objective</span><span id="objText"></span></div>
+<div id="dialog" class="hidden"><div class="dlg-inner"><div id="dlgWho"></div><div id="dlgText"></div><div id="dlgNext">tap to continue &#9656;</div></div></div>
 <div id="caption" class="hidden"></div>
 <div id="bigCard" class="hidden"><div class="l1" id="bigL1"></div><div class="l2" id="bigL2"></div></div>
 <div id="fade"></div>

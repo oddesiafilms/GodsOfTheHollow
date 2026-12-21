@@ -1,130 +1,268 @@
-// The Causeway of Ash: a ruined stone bridge over an abyss, ending in the Warden's plaza.
+// The Causeway of Ash: a great stone bridge across a burned gorge, from the ferry landing to the gates of the old capital.
 import * as THREE from 'three';
 import { mat } from './rig.js';
 import { dot } from './fx.js';
 
 export const LAYOUT = {
   deckHalfW: 6.6, deckStart: 8, deckEnd: -95,
+  landing: { halfW: 9.5, zMax: 19 },           // the ferry landing at the near end
   plaza: { x: 0, z: -120, r: 26 },
   fogGateZ: -95.5,
-  shrines: [{ id: 'start', x: 2.8, z: 3.5, name: 'Shrine of the Ferry' }, { id: 'mid', x: -3.2, z: -74, name: 'Shrine of the Causeway' }],
+  shrines: [{ id: 'start', x: -5.2, z: 12.5, name: 'Shrine of the Ferry' }, { id: 'mid', x: -3.2, z: -74, name: 'Shrine of the Causeway' }],
+  wenna: { x: 3.4, z: 16.2 },
+  spawn: { x: 0, z: 12.6 },
+  gorge: { near: 4.5, far: -91, floor: -42 },
+  riverZ: x => 27 + Math.sin(x / 23) * 3,        // the ferry river on the near side
+  emberZ: x => -44 + Math.sin(x / 37) * 14,      // the river of embers on the gorge floor
 };
 
+// ---------- noise ----------
+function hash(x, z) { const s = Math.sin(x * 127.1 + z * 311.7) * 43758.5453; return s - Math.floor(s); }
+function vnoise(x, z) {
+  const ix = Math.floor(x), iz = Math.floor(z), fx = x - ix, fz = z - iz;
+  const u = fx * fx * (3 - 2 * fx), v = fz * fz * (3 - 2 * fz);
+  const a = hash(ix, iz), b = hash(ix + 1, iz), c = hash(ix, iz + 1), d = hash(ix + 1, iz + 1);
+  return (a + (b - a) * u) + ((c + (d - c) * u) - (a + (b - a) * u)) * v;
+}
+function fbm(x, z, oct = 4) { let s = 0, a = 0.5, f = 1; for (let i = 0; i < oct; i++) { s += vnoise(x * f, z * f) * a; f *= 2.03; a *= 0.5; } return s; }
+const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 function rand(seed) { let s = seed >>> 0; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); }
 
-function stoneTexture(size = 512, tint = [92, 84, 76], seed = 7) {
+// Ground height anywhere in the world. Walkable areas (deck, landing, plaza) sit at 0.
+export function heightAt(x, z) {
+  const G = LAYOUT.gorge;
+  const nearEdge = G.near + (fbm(x * 0.03, 3.1) - 0.5) * 9 * smooth(12, 40, Math.abs(x));
+  const farEdge = G.far + (fbm(x * 0.03, 9.7) - 0.5) * 9 * smooth(14, 44, Math.abs(x));
+  let h;
+  if (z < nearEdge && z > farEdge) {
+    // inside the gorge: steep cliffs falling to a rough floor, cut by the river of embers
+    const inside = Math.min(nearEdge - z, z - farEdge);
+    const floor = G.floor + fbm(x * 0.04, z * 0.04) * 9 - 3;
+    const ember = Math.abs(z - LAYOUT.emberZ(x));
+    const channel = -4 * (1 - smooth(3, 11, ember));
+    const cliff = smooth(0, 9 + fbm(x * 0.1, z * 0.1) * 6, inside);
+    const ledge = fbm(x * 0.12, z * 0.12) * 4;
+    h = (0 - ledge * (1 - cliff)) * (1 - cliff) + (floor + channel) * cliff;
+  } else if (z >= nearEdge) {
+    // the near plateau: ferry landing, river, ruined village, hills beyond
+    const d = Math.hypot(x / 1.4, z - 14);
+    h = -0.06 + smooth(11, 60, d) * (fbm(x * 0.02, z * 0.02) * 26 + 2) + smooth(80, 200, Math.abs(x)) * 30;
+    const rd = Math.abs(z - LAYOUT.riverZ(x));
+    h = h * smooth(4, 14, rd) + (-2.6) * (1 - smooth(4, 14, rd));
+    if (rd < 7) h = Math.min(h, -2.6 + rd * 0.35);
+  } else {
+    // the far side: courtyard before the gate, then the hill the capital stands on
+    const P = LAYOUT.plaza, d = Math.hypot(x - P.x, z - P.z);
+    h = -0.06 + smooth(30, 55, d) * fbm(x * 0.03, z * 0.03) * 8;
+    h += smooth(-150, -230, z) * 24 + smooth(60, 200, Math.abs(x)) * 34;
+    h += smooth(-150, -170, z) * fbm(x * 0.05, z * 0.05) * 4;
+  }
+  // mountains at the edge of the world
+  const R = Math.hypot(x, z + 50);
+  h += smooth(230, 330, R) * (60 + fbm(x * 0.012, z * 0.012) * 90);
+  return h;
+}
+
+function canvasTex(size, paint) {
   const cv = document.createElement('canvas'); cv.width = cv.height = size;
-  const g = cv.getContext('2d'), r = rand(seed);
-  g.fillStyle = `rgb(${tint})`; g.fillRect(0, 0, size, size);
-  // slabs
-  const n = 4, s = size / n;
-  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
-    const v = (r() - 0.5) * 30, off = (y % 2) * s / 2;
-    g.fillStyle = `rgb(${tint[0] + v},${tint[1] + v},${tint[2] + v * 0.9})`;
-    g.fillRect(x * s + off + 2, y * s + 2, s - 4, s - 4);
-    if (off) g.fillRect(-s / 2 + 2, y * s + 2, s / 2 - 4, s - 4);
-  }
-  // grime and speckle
-  for (let i = 0; i < 9000; i++) {
-    const v = r() * 60 - 30;
-    g.fillStyle = `rgba(${40 + v},${36 + v},${32 + v},${r() * 0.35})`;
-    g.fillRect(r() * size, r() * size, 1 + r() * 3, 1 + r() * 3);
-  }
-  // cracks
-  g.strokeStyle = 'rgba(20,16,14,.55)'; g.lineWidth = 1.2;
-  for (let i = 0; i < 26; i++) {
-    let x = r() * size, y = r() * size; g.beginPath(); g.moveTo(x, y);
-    for (let k = 0; k < 6; k++) { x += (r() - 0.5) * 40; y += (r() - 0.5) * 40; g.lineTo(x, y); }
-    g.stroke();
-  }
-  // ash drifts
-  for (let i = 0; i < 40; i++) {
-    const gr = g.createRadialGradient(0, 0, 0, 0, 0, 30 + r() * 50);
-    gr.addColorStop(0, 'rgba(150,140,130,.25)'); gr.addColorStop(1, 'rgba(150,140,130,0)');
-    g.save(); g.translate(r() * size, r() * size); g.fillStyle = gr; g.fillRect(-80, -80, 160, 160); g.restore();
-  }
-  const t = new THREE.CanvasTexture(cv); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 4;
+  paint(cv.getContext('2d'), size);
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
   return t;
 }
+function slabTexture(seed = 7, tint = [92, 84, 76]) {
+  return canvasTex(512, (g, size) => {
+    const r = rand(seed);
+    g.fillStyle = `rgb(${tint})`; g.fillRect(0, 0, size, size);
+    const n = 4, s = size / n;
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+      const v = (r() - 0.5) * 30, off = (y % 2) * s / 2;
+      g.fillStyle = `rgb(${tint[0] + v},${tint[1] + v},${tint[2] + v * 0.9})`;
+      g.fillRect(x * s + off + 2, y * s + 2, s - 4, s - 4);
+      if (off) g.fillRect(-s / 2 + 2, y * s + 2, s / 2 - 4, s - 4);
+    }
+    for (let i = 0; i < 9000; i++) { const v = r() * 60 - 30; g.fillStyle = `rgba(${40 + v},${36 + v},${32 + v},${r() * 0.35})`; g.fillRect(r() * size, r() * size, 1 + r() * 3, 1 + r() * 3); }
+    g.strokeStyle = 'rgba(20,16,14,.55)'; g.lineWidth = 1.2;
+    for (let i = 0; i < 26; i++) { let x = r() * size, y = r() * size; g.beginPath(); g.moveTo(x, y); for (let k = 0; k < 6; k++) { x += (r() - 0.5) * 40; y += (r() - 0.5) * 40; g.lineTo(x, y); } g.stroke(); }
+    for (let i = 0; i < 40; i++) { const gr = g.createRadialGradient(0, 0, 0, 0, 0, 30 + r() * 50); gr.addColorStop(0, 'rgba(150,140,130,.25)'); gr.addColorStop(1, 'rgba(150,140,130,0)'); g.save(); g.translate(r() * size, r() * size); g.fillStyle = gr; g.fillRect(-80, -80, 160, 160); g.restore(); }
+  });
+}
+function groundTexture() {   // soft rock and soil grain, tinted by the terrain's vertex colours
+  return canvasTex(512, (g, size) => {
+    const r = rand(3);
+    g.fillStyle = '#b0aaa2'; g.fillRect(0, 0, size, size);
+    for (let i = 0; i < 26000; i++) { const v = r() * 90 - 45, a = r() * 0.3; g.fillStyle = `rgba(${150 + v},${145 + v},${138 + v},${a})`; const s = 1 + r() * 4; g.fillRect(r() * size, r() * size, s, s); }
+    for (let i = 0; i < 60; i++) { const gr = g.createRadialGradient(0, 0, 0, 0, 0, 20 + r() * 70); gr.addColorStop(0, `rgba(${r() < 0.5 ? '70,64,58' : '200,194,186'},.25)`); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.save(); g.translate(r() * size, r() * size); g.fillStyle = gr; g.fillRect(-90, -90, 180, 180); g.restore(); }
+    g.strokeStyle = 'rgba(40,34,30,.35)'; g.lineWidth = 1;
+    for (let i = 0; i < 50; i++) { let x = r() * size, y = r() * size; g.beginPath(); g.moveTo(x, y); for (let k = 0; k < 5; k++) { x += (r() - 0.5) * 30; y += (r() - 0.5) * 30; g.lineTo(x, y); } g.stroke(); }
+  });
+}
+
+const NOISE_GLSL = `float h(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
+  float n(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x), mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x), f.y); }`;
 
 export class World {
   constructor(scene, quality) {
     this.scene = scene; this.obstacles = []; this.flames = []; this.time = 0; this.bossLocked = false;
-    const stoneTex = stoneTexture();
-    this.stone = new THREE.MeshStandardMaterial({ map: stoneTex, roughness: 0.92, metalness: 0.02 });
-    this.stoneDark = new THREE.MeshStandardMaterial({ map: stoneTex, color: 0x9a948c, roughness: 0.95 });
+    const slab = slabTexture();
+    this.stone = new THREE.MeshStandardMaterial({ map: slab, roughness: 0.92, metalness: 0.02 });
+    this.stoneDark = new THREE.MeshStandardMaterial({ map: slab, color: 0x9a948c, roughness: 0.95 });
+    this.wood = mat(0x3b2a1e, { rough: 0.95 });
     this.buildSky();
     this.buildLights(quality);
+    this.buildTerrain();
+    this.buildEmberRiver();
+    this.buildFerryRiver();
     this.buildCauseway();
     this.buildPlaza();
-    this.buildDistant();
+    this.buildCapital();
+    this.buildVillage();
+    this.buildForest();
     this.buildProps();
     this.buildShrines();
     this.buildFogGate();
+    this.buildMist();
     this.buildParticles();
+    this.buildSmoke();
+    this.buildCrows();
+    this.buildLightShafts();
   }
 
+  // ---------- sky, fog, light ----------
   buildSky() {
-    const geo = new THREE.SphereGeometry(400, 32, 16);
     const m = new THREE.ShaderMaterial({
       side: THREE.BackSide, depthWrite: false, fog: false,
-      uniforms: { sunDir: { value: new THREE.Vector3(-0.35, 0.12, -1).normalize() } },
+      uniforms: { sunDir: { value: new THREE.Vector3(-0.3, 0.1, -1).normalize() } },
       vertexShader: 'varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }',
       fragmentShader: `varying vec3 vP; uniform vec3 sunDir;
         void main(){ float h = vP.y;
-          vec3 top = vec3(.08,.08,.10), mid = vec3(.30,.23,.19), hor = vec3(.55,.36,.24), low = vec3(.10,.08,.07);
-          vec3 c = h > 0. ? mix(hor, mix(mid, top, smoothstep(.12,.7,h)), smoothstep(0.,.12,h)) : mix(hor*.7, low, smoothstep(0.,-.25,h));
+          vec3 top = vec3(.09,.09,.11), mid = vec3(.33,.25,.2), hor = vec3(.62,.41,.27), low = vec3(.24,.17,.13);
+          vec3 c = h > 0. ? mix(hor, mix(mid, top, smoothstep(.1,.65,h)), smoothstep(0.,.1,h)) : mix(hor, low, smoothstep(0.,-.2,h));
           float s = max(dot(vP, sunDir), 0.);
-          c += vec3(1.,.55,.25) * (pow(s, 60.) * .7 + pow(s, 8.) * .12);
+          c += vec3(1.,.58,.28) * (pow(s, 300.) * 1.6 + pow(s, 30.) * .35 + pow(s, 5.) * .1);
           gl_FragColor = vec4(c, 1.); }`,
     });
-    this.sky = new THREE.Mesh(geo, m); this.scene.add(this.sky);
-    this.scene.fog = new THREE.FogExp2(0x6e5545, 0.016);
+    this.sky = new THREE.Mesh(new THREE.SphereGeometry(480, 32, 16), m); this.scene.add(this.sky);
+    this.scene.fog = new THREE.FogExp2(0x75604f, 0.0062);
   }
-
   buildLights(quality) {
-    this.hemi = new THREE.HemisphereLight(0xb8a490, 0x3a2c22, 1.4); this.scene.add(this.hemi);
-    const sun = this.sun = new THREE.DirectionalLight(0xffb27a, 2.4);
-    sun.position.set(-14, 22, -30); sun.castShadow = quality === 'high';
-    sun.shadow.mapSize.set(1024, 1024);
-    const sc = sun.shadow.camera; sc.left = -22; sc.right = 22; sc.top = 22; sc.bottom = -22; sc.near = 1; sc.far = 90;
-    sun.shadow.bias = -0.0008; sun.shadow.normalBias = 0.03;
+    this.hemi = new THREE.HemisphereLight(0xb8a490, 0x3a2c22, 1.35); this.scene.add(this.hemi);
+    const sun = this.sun = new THREE.DirectionalLight(0xffb27a, 2.5);
+    sun.castShadow = quality === 'high'; sun.shadow.mapSize.set(1024, 1024);
+    const sc = sun.shadow.camera; sc.left = -24; sc.right = 24; sc.top = 24; sc.bottom = -24; sc.near = 1; sc.far = 100;
+    sun.shadow.bias = -0.0008; sun.shadow.normalBias = 0.04;
     this.scene.add(sun); this.scene.add(sun.target);
-    const fill = this.fill = new THREE.DirectionalLight(0xa0a8c0, 0.95); fill.position.set(8, 10, 24); this.scene.add(fill); this.scene.add(fill.target);
+    const fill = this.fill = new THREE.DirectionalLight(0xa0a8c0, 0.9); this.scene.add(fill); this.scene.add(fill.target);
+    // glow from the river of embers below the bridge
+    this.emberLights = [];
+    for (const x of [-30, 0, 30]) { const l = new THREE.PointLight(0xff5a18, 260, 70, 1.6); l.position.set(x, LAYOUT.gorge.floor + 6, LAYOUT.emberZ(x)); this.scene.add(l); this.emberLights.push(l); }
   }
-
-  followShadow(p) {   // keep the shadow camera centred on the player
-    this.sun.position.set(p.x - 10, 20, p.z - 24);
-    this.sun.target.position.set(p.x, 0, p.z);
+  followShadow(p) {
+    this.sun.position.set(p.x - 10, 22, p.z - 26); this.sun.target.position.set(p.x, 0, p.z);
     this.fill.position.set(p.x + 8, 10, p.z + 24); this.fill.target.position.set(p.x, 0, p.z);
   }
 
-  addBox(w, h, d, x, y, z, material = this.stone, ry = 0, uvScale = 1) {
+  // ---------- terrain ----------
+  buildTerrain() {
+    const W = 760, N = 300, cz = -60;
+    const g = new THREE.PlaneGeometry(W, W, N, N); g.rotateX(-Math.PI / 2);
+    const pos = g.attributes.position;
+    for (let i = 0; i < pos.count; i++) { const x = pos.getX(i), z = pos.getZ(i) + cz; pos.setZ(i, z); pos.setY(i, heightAt(x, z)); }
+    g.computeVertexNormals();
+    const nrm = g.attributes.normal, col = new Float32Array(pos.count * 3), uv = g.attributes.uv;
+    const rock = new THREE.Color(0x5e5650), ash = new THREE.Color(0x8a8278), soil = new THREE.Color(0x3d3129), burnt = new THREE.Color(0x2a221d),
+      glow = new THREE.Color(0x8a3a1a), moss = new THREE.Color(0x4f4a36), c = new THREE.Color();
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i), ny = nrm.getY(i);
+      const steep = 1 - smooth(0.55, 0.85, ny), n = fbm(x * 0.08, z * 0.08);
+      c.copy(ash).lerp(soil, n * 0.7);
+      if (y < -20) c.lerp(burnt, 0.7);
+      if (y > -1 && y < 6) c.lerp(moss, 0.15);
+      c.lerp(rock, steep);
+      const ember = Math.abs(z - LAYOUT.emberZ(x));
+      if (y < -30) c.lerp(glow, (1 - smooth(4, 24, ember)) * 0.55);
+      col.set([c.r, c.g, c.b], i * 3);
+      uv.setXY(i, x / 9, (z + y * 0.6) / 9);
+    }
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    const m = new THREE.MeshStandardMaterial({ map: groundTexture(), vertexColors: true, roughness: 0.97, metalness: 0 });
+    this.terrain = new THREE.Mesh(g, m); this.terrain.receiveShadow = true; this.scene.add(this.terrain);
+  }
+
+  buildEmberRiver() {
+    // a winding ribbon of molten rock along the gorge floor
+    const seg = 160, pos = new Float32Array((seg + 1) * 2 * 3), uv = new Float32Array((seg + 1) * 2 * 2), idx = [];
+    for (let i = 0; i <= seg; i++) {
+      const x = -320 + i * 4, z = LAYOUT.emberZ(x), y = Math.min(heightAt(x, z), LAYOUT.gorge.floor) + 0.6;
+      const dz = LAYOUT.emberZ(x + 1) - z, len = Math.hypot(1, dz), nx = -dz / len, nz = 1 / len;
+      const w = 7 * (0.8 + fbm(x * 0.05, 1) * 0.6);
+      pos.set([x + nx * w, y, z + nz * w, x - nx * w, y, z - nz * w], i * 6);
+      uv.set([i * 0.4, 0, i * 0.4, 1], i * 4);
+      if (i < seg) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+    }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setIndex(idx);
+    this.emberMat = new THREE.ShaderMaterial({
+      uniforms: { t: { value: 0 } }, side: THREE.DoubleSide,
+      vertexShader: 'varying vec2 vU; void main(){ vU = uv; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }',
+      fragmentShader: `varying vec2 vU; uniform float t; ${NOISE_GLSL}
+        void main(){ vec2 p = vec2(vU.x*2. - t*.35, vU.y*3.);
+          float v = n(p*1.5)*.55 + n(p*4.+t*.2)*.3 + n(p*9.)*.15;
+          float crust = smoothstep(.45,.62,v);
+          float edge = smoothstep(0.,.25,vU.y)*smoothstep(1.,.75,vU.y);
+          vec3 hot = mix(vec3(1.,.62,.22), vec3(.95,.25,.04), v);
+          vec3 c = mix(hot*1.05, vec3(.12,.06,.04), crust);
+          c = mix(vec3(.15,.07,.04), c, edge);
+          gl_FragColor = vec4(c, 1.); }`,
+    });
+    this.scene.add(new THREE.Mesh(g, this.emberMat));
+  }
+
+  buildFerryRiver() {
+    const g = new THREE.PlaneGeometry(700, 16, 140, 1); g.rotateX(-Math.PI / 2);
+    const p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) { const x = p.getX(i); p.setZ(i, p.getZ(i) + LAYOUT.riverZ(x)); p.setY(i, -1.15); }
+    this.waterMat = new THREE.MeshStandardMaterial({ color: 0x141211, roughness: 0.28, metalness: 0.25, transparent: true, opacity: 0.94 });
+    const w = new THREE.Mesh(g, this.waterMat); w.receiveShadow = true; this.scene.add(w);
+  }
+
+  addBox(w, h, d, x, y, z, material = this.stone, ry = 0) {
     const g = new THREE.BoxGeometry(w, h, d);
-    const uv = g.attributes.uv;
-    // scale UVs by face size so stone slabs stay a consistent size
-    const pos = g.attributes.position, nrm = g.attributes.normal;
+    const uv = g.attributes.uv, pos = g.attributes.position, nrm = g.attributes.normal;
     for (let i = 0; i < uv.count; i++) {
       const nx = Math.abs(nrm.getX(i)), ny = Math.abs(nrm.getY(i));
       const px = pos.getX(i) + x, py = pos.getY(i) + y, pz = pos.getZ(i) + z;
-      if (ny > 0.5) uv.setXY(i, px / 4 * uvScale, pz / 4 * uvScale);
-      else if (nx > 0.5) uv.setXY(i, pz / 4 * uvScale, py / 4 * uvScale);
-      else uv.setXY(i, px / 4 * uvScale, py / 4 * uvScale);
+      if (ny > 0.5) uv.setXY(i, px / 4, pz / 4); else if (nx > 0.5) uv.setXY(i, pz / 4, py / 4); else uv.setXY(i, px / 4, py / 4);
     }
     const m = new THREE.Mesh(g, material); m.position.set(x, y, z); m.rotation.y = ry;
     m.castShadow = true; m.receiveShadow = true; this.scene.add(m); return m;
   }
 
+  // ---------- the causeway ----------
   buildCauseway() {
     const L = LAYOUT, len = L.deckStart - L.deckEnd, cz = (L.deckStart + L.deckEnd) / 2;
-    this.addBox(L.deckHalfW * 2, 2, len, 0, -1, cz);
-    // underside arches and piers dropping into the abyss
-    for (let z = L.deckStart - 6; z > L.deckEnd; z -= 16) {
-      this.addBox(10, 40, 4, 0, -22, z, this.stoneDark);
-      this.addBox(L.deckHalfW * 2 + 0.6, 1.2, 4.4, 0, -1.6, z, this.stoneDark);
+    this.addBox(L.deckHalfW * 2, 2.2, len + 4, 0, -1.1, cz);
+    // stone arches carrying the deck down to the gorge floor
+    const span = 16, archW = L.deckHalfW * 2 - 0.6;
+    for (let z0 = L.deckStart - 2; z0 > L.deckEnd - 6; z0 -= span) {
+      const z1 = z0 - span;
+      const floor = Math.min(heightAt(0, z0), heightAt(0, z1), heightAt(4, (z0 + z1) / 2), heightAt(-4, (z0 + z1) / 2)) - 2;
+      if (floor > -3) continue;
+      const top = -2.2, H = top - floor;
+      const s = new THREE.Shape();
+      s.moveTo(0, floor); s.lineTo(span, floor); s.lineTo(span, top); s.lineTo(0, top); s.lineTo(0, floor);
+      const r = span / 2 - 2.2, spring = top - 3.5 - r;
+      if (H > r + 6) {
+        const hole = new THREE.Path();
+        hole.moveTo(2.2, floor); hole.lineTo(span - 2.2, floor); hole.lineTo(span - 2.2, spring); hole.absarc(span / 2, spring, r, 0, Math.PI, false); hole.lineTo(2.2, floor);
+        s.holes.push(hole);
+      }
+      const geo = new THREE.ExtrudeGeometry(s, { depth: archW, bevelEnabled: false, curveSegments: 10 });
+      const uv = geo.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) / 4, uv.getY(i) / 4);
+      const m = new THREE.Mesh(geo, this.stoneDark);
+      m.rotation.y = Math.PI / 2; m.position.set(-archW / 2, 0, z0);   // shape x runs toward -z
+      m.castShadow = true; m.receiveShadow = true; this.scene.add(m);
+      for (const sx of [-1, 1]) this.addBox(1.6, H, 2.6, sx * (L.deckHalfW + 0.2), floor + H / 2, z0, this.stoneDark);
     }
-    // parapets with broken gaps
     const r = rand(11);
     for (const side of [-1, 1]) {
       for (let z = L.deckStart - 1; z > L.deckEnd + 1; z -= 4) {
@@ -132,88 +270,160 @@ export class World {
         const h = 0.6 + r() * 0.6;
         this.addBox(0.5, h, 3.6, side * (L.deckHalfW - 0.25), h / 2, z - 2);
       }
-      // pillars every 12m, some snapped off
       for (let z = L.deckStart - 6; z > L.deckEnd; z -= 12) {
         const broken = r() < 0.4, h = broken ? 1.5 + r() * 3 : 7.5;
         const x = side * (L.deckHalfW - 0.6);
-        this.addBox(1.1, h, 1.1, x, h / 2, z);
-        this.addBox(1.5, 0.5, 1.5, x, 0.25, z);
+        this.addBox(1.1, h, 1.1, x, h / 2, z); this.addBox(1.5, 0.5, 1.5, x, 0.25, z);
         if (!broken) { this.addBox(1.5, 0.5, 1.5, x, h, z); this.addStatue(x, h + 0.25, z, side); }
         this.obstacles.push({ x, z, r: 0.95 });
       }
     }
-    // a toppled pillar lying across part of the bridge
-    const tp = this.addBox(1.1, 1.1, 6.5, 2.2, 0.55, -40, this.stone, 0.5);
+    const tp = this.addBox(1.1, 1.1, 6.5, 2.2, 0.55, -40, this.stone, 0.5); tp.rotation.z = 0.05;
     this.obstacles.push({ x: 1.3, z: -41.2, r: 0.8 }, { x: 2.2, z: -40, r: 0.8 }, { x: 3.1, z: -38.8, r: 0.8 });
-    tp.rotation.z = 0.05;
   }
-
   addStatue(x, y, z, side) {
-    // hooded mourner statues facing the road, with backs to the far throne
     const g = new THREE.Group(); g.position.set(x, y, z); g.rotation.y = -side * Math.PI / 2;
     const s = this.stoneDark;
     const body = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.6, 2.2, 8), s); body.position.y = 1.1; g.add(body);
     const head = new THREE.Mesh(new THREE.SphereGeometry(0.3, 8, 6), s); head.position.set(0, 2.35, 0.08); g.add(head);
     const hood = new THREE.Mesh(new THREE.ConeGeometry(0.36, 0.6, 8), s); hood.position.set(0, 2.6, -0.02); hood.rotation.x = -0.3; g.add(hood);
-    g.traverse(o => { o.castShadow = true; o.receiveShadow = true; });
-    this.scene.add(g);
+    g.traverse(o => { o.castShadow = true; o.receiveShadow = true; }); this.scene.add(g);
   }
 
+  // ---------- the gate courtyard ----------
   buildPlaza() {
     const P = LAYOUT.plaza;
-    const g = new THREE.CylinderGeometry(P.r, P.r - 1, 2, 48, 1);
+    const g = new THREE.CylinderGeometry(P.r, P.r + 0.5, 1, 48, 1);
     const uv = g.attributes.uv, pos = g.attributes.position;
     for (let i = 0; i < uv.count; i++) uv.setXY(i, pos.getX(i) / 4, pos.getZ(i) / 4);
-    const m = new THREE.Mesh(g, this.stone); m.position.set(P.x, -1, P.z); m.receiveShadow = true; this.scene.add(m);
+    const m = new THREE.Mesh(g, this.stone); m.position.set(P.x, -0.5, P.z); m.receiveShadow = true; this.scene.add(m);
     const ring = new THREE.Mesh(new THREE.RingGeometry(8, 8.6, 48), new THREE.MeshBasicMaterial({ color: 0x6a5238, transparent: true, opacity: 0.5 }));
     ring.rotation.x = -Math.PI / 2; ring.position.set(P.x, 0.02, P.z); this.scene.add(ring);
-    this.addBox(12, 36, 12, P.x, -20, P.z, this.stoneDark);
-    // broken colonnade around the rim
     const r = rand(23);
     for (let i = 0; i < 18; i++) {
       const a = (i / 18) * Math.PI * 2;
       const x = P.x + Math.sin(a) * (P.r - 1.6), z = P.z + Math.cos(a) * (P.r - 1.6);
-      if (Math.cos(a) > 0.93) continue;                       // leave the entrance open
+      if (Math.cos(a) > 0.93) continue;
       const h = r() < 0.45 ? 2 + r() * 4 : 9;
       this.addBox(1.4, h, 1.4, x, h / 2, z, this.stone, a);
     }
-    // the great gate behind the arena: two towers and an arch with a dark doorway
+    // city wall with the great gate and its towers
     const gz = P.z - P.r - 3;
-    this.addBox(4, 22, 4, -9, 10, gz); this.addBox(4, 22, 4, 9, 10, gz);
-    this.addBox(22, 4, 4, 0, 21, gz); this.addBox(14, 16, 2, 0, 8, gz - 1.2, this.stoneDark);
-    const door = new THREE.Mesh(new THREE.PlaneGeometry(8, 13), new THREE.MeshBasicMaterial({ color: 0x050403 }));
-    door.position.set(0, 6.5, gz + 0.9); this.scene.add(door);
     for (const sx of [-1, 1]) {
-      const spire = new THREE.Mesh(new THREE.ConeGeometry(2.4, 8, 4), this.stoneDark);
-      spire.position.set(sx * 9, 25, gz); spire.rotation.y = Math.PI / 4; this.scene.add(spire);
+      this.addBox(60, 14, 5, sx * 39, 7, gz);
+      for (const tx of [22, 46, 70]) { this.addBox(7, 20, 7, sx * tx, 10, gz); const sp = new THREE.Mesh(new THREE.ConeGeometry(5, 9, 4), this.stoneDark); sp.position.set(sx * tx, 24.5, gz); sp.rotation.y = Math.PI / 4; this.scene.add(sp); }
+      for (let k = 0; k < 14; k++) if (k % 2 === 0) this.addBox(1.6, 1.4, 5.4, sx * (12 + k * 4.4), 14.7, gz);
     }
-    // braziers that light during the boss fight
+    this.addBox(4, 22, 4, -9, 11, gz); this.addBox(4, 22, 4, 9, 11, gz);
+    this.addBox(22, 4, 4, 0, 22, gz); this.addBox(14, 16, 2, 0, 8, gz - 1.2, this.stoneDark);
+    const door = new THREE.Mesh(new THREE.PlaneGeometry(8, 13), new THREE.MeshBasicMaterial({ color: 0x050403 })); door.position.set(0, 6.5, gz + 0.9); this.scene.add(door);
+    for (const sx of [-1, 1]) { const spire = new THREE.Mesh(new THREE.ConeGeometry(2.4, 8, 4), this.stoneDark); spire.position.set(sx * 9, 26, gz); spire.rotation.y = Math.PI / 4; this.scene.add(spire); }
     this.braziers = [];
     for (const [x, z] of [[-10, -108], [10, -108], [-12, -132], [12, -132]]) {
       this.addBox(0.8, 1.2, 0.8, x, 0.6, z, this.stoneDark);
-      const fl = this.makeFlame(x, 1.4, z, 0.8, false);
-      this.braziers.push(fl);
+      this.braziers.push(this.makeFlame(x, 1.4, z, 0.8, false));
       this.obstacles.push({ x, z, r: 0.7 });
+    }
+    for (let i = 0; i < 40; i++) {
+      const a = r() * Math.PI * 2, d = P.r + 2 + r() * 16, x = P.x + Math.sin(a) * d, z = P.z + Math.cos(a) * d;
+      if (z > P.z + 20 && Math.abs(x) < 10) continue;
+      const s = 0.5 + r() * 1.6; const rb = new THREE.Mesh(new THREE.DodecahedronGeometry(s, 0), this.stone);
+      rb.position.set(x, heightAt(x, z) + s * 0.3, z); rb.rotation.set(r() * 3, r() * 3, r() * 3); rb.castShadow = rb.receiveShadow = true; this.scene.add(rb);
     }
   }
 
-  buildDistant() {
-    // silhouettes of the burned empire around the abyss
-    const r = rand(5), dark = new THREE.MeshStandardMaterial({ color: 0x241c17, roughness: 1 });
-    const towers = [[-60, -40], [-75, -110], [70, -60], [85, -140], [-45, -190], [40, -210], [-110, -20], [120, -100], [0, -260]];
-    for (const [x, z] of towers) {
-      const h = 30 + r() * 40, w = 6 + r() * 6;
-      const t = new THREE.Mesh(new THREE.BoxGeometry(w, h, w), dark); t.position.set(x, h / 2 - 25, z); this.scene.add(t);
-      const s = new THREE.Mesh(new THREE.ConeGeometry(w * 0.7, h * 0.4, 4), dark); s.position.set(x, h - 25 + h * 0.2, z); s.rotation.y = Math.PI / 4; this.scene.add(s);
-      if (r() < 0.6) { const w2 = new THREE.Mesh(new THREE.BoxGeometry(w * 3, h * 0.45, w * 0.8), dark); w2.position.set(x + w * 1.5, h * 0.22 - 25, z); this.scene.add(w2); }
+  // ---------- the burned capital on its hill ----------
+  buildCapital() {
+    const r = rand(91), dark = new THREE.MeshStandardMaterial({ color: 0x3a312b, roughness: 1 }), roofM = new THREE.MeshStandardMaterial({ color: 0x2a211c, roughness: 1 });
+    const N = 340;
+    const houses = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), dark, N);
+    const roofs = new THREE.InstancedMesh(new THREE.ConeGeometry(0.75, 1, 4), roofM, N);
+    const M = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3(), e = new THREE.Euler();
+    let n = 0;
+    for (let i = 0; i < N * 3 && n < N; i++) {
+      const x = (r() - 0.5) * 260, z = -158 - r() * 150;
+      if (Math.abs(x) < 9 && z > -175) continue;
+      const y = heightAt(x, z), w = 4 + r() * 6, d = 4 + r() * 6, h = 4 + r() * 9 * (1 - Math.abs(x) / 200);
+      const ry = r() < 0.5 ? 0 : Math.PI / 2 + (r() - 0.5) * 0.3;
+      e.set(0, ry + Math.PI / 4, 0); q.setFromEuler(e);
+      M.compose(p.set(x, y + h / 2 - 0.5, z), q, s.set(w, h, d)); houses.setMatrixAt(n, M);
+      const burned = r() < 0.35;
+      M.compose(p.set(x, y + h + (burned ? -2 : 1.3), z), q, s.set(w * 1.35, burned ? 0.01 : 2.8, d * 1.35)); roofs.setMatrixAt(n, M);
+      n++;
     }
-    // floor of the abyss: faint embers glowing through the haze
-    const abyss = new THREE.Mesh(new THREE.PlaneGeometry(800, 800), new THREE.MeshBasicMaterial({ color: 0x3a1a0c }));
-    abyss.rotation.x = -Math.PI / 2; abyss.position.y = -45; this.scene.add(abyss);
+    houses.count = n; roofs.count = n; houses.receiveShadow = roofs.receiveShadow = true;
+    this.scene.add(houses); this.scene.add(roofs);
+    const cy = heightAt(0, -235);
+    const cat = new THREE.Group(); cat.position.set(0, cy, -235);
+    const add = (geo, x, y, z, ry = 0) => { const m = new THREE.Mesh(geo, dark); m.position.set(x, y, z); m.rotation.y = ry; cat.add(m); return m; };
+    add(new THREE.BoxGeometry(26, 26, 60), 0, 13, 0);
+    add(new THREE.CylinderGeometry(9, 10, 10, 8), 0, 30, -10);
+    add(new THREE.SphereGeometry(9, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), 0, 35, -10);
+    for (const sx of [-1, 1]) { add(new THREE.BoxGeometry(8, 48, 8), sx * 12, 24, 26); add(new THREE.ConeGeometry(6, 26, 4), sx * 12, 61, 26, Math.PI / 4); }
+    add(new THREE.ConeGeometry(2, 30, 4), 0, 55, -10, Math.PI / 4);
+    this.scene.add(cat);
+    for (let i = 0; i < 9; i++) {
+      const x = (r() - 0.5) * 180, z = -175 - r() * 120, y = heightAt(x, z), h = 18 + r() * 22;
+      const t = new THREE.Mesh(new THREE.CylinderGeometry(3, 3.6, h, 8), dark); t.position.set(x, y + h / 2, z); this.scene.add(t);
+      const c = new THREE.Mesh(new THREE.ConeGeometry(4.2, 8, 8), roofM); c.position.set(x, y + h + 4, z); this.scene.add(c);
+    }
+    this.smokeSources = [[-40, -200], [25, -185], [60, -240], [-80, -255], [0, -270]].map(([x, z]) => new THREE.Vector3(x, heightAt(x, z) + 6, z));
+  }
+
+  // ---------- the ferry landing and the ruined riverside village ----------
+  buildVillage() {
+    const r = rand(57), wall = new THREE.MeshStandardMaterial({ color: 0x5a5048, roughness: 1 });
+    const rz = LAYOUT.riverZ(3.4);
+    for (let k = 0; k < 7; k++) this.addBox(3.4, 0.18, 1.0, 3.4, -0.3, 19.4 + k * 1.1, this.wood);
+    for (const [x, z] of [[1.8, 19.5], [5, 19.5], [1.8, 25], [5, 25]]) this.addBox(0.25, 2.4, 0.25, x, -0.9, z, this.wood);
+    const boat = new THREE.Group(); boat.position.set(7.8, -1.05, rz - 0.2); boat.rotation.y = 0.15;
+    const hull = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.6, 6), this.wood); hull.position.y = 0.1; boat.add(hull);
+    for (const sx of [-1, 1]) { const side = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.6, 6.2), this.wood); side.position.set(sx * 0.9, 0.45, 0); boat.add(side); }
+    const prow = new THREE.Mesh(new THREE.ConeGeometry(0.9, 1.6, 4), this.wood); prow.rotation.x = Math.PI / 2; prow.position.set(0, 0.3, 3.7); prow.scale.set(1, 1, 0.5); boat.add(prow);
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 2.4), this.wood); pole.position.set(0, 1.4, 2.6); boat.add(pole);
+    boat.traverse(o => { o.castShadow = true; }); this.scene.add(boat); this.boat = boat;
+    this.makeFlame(7.8 + Math.sin(0.15) * 2.6, 1.55, rz - 0.2 + Math.cos(0.15) * 2.6, 0.35, true);
+    const spots = [[-16, 13], [-24, 19], [-15, 38], [17, 12], [26, 17], [19, 40], [-34, 12], [36, 13], [-28, 44], [30, 45], [-44, 22], [46, 24]];
+    for (const [x, z] of spots) {
+      if (Math.abs(z - LAYOUT.riverZ(x)) < 6) continue;
+      const y = heightAt(x, z), w = 5 + r() * 3, d = 4 + r() * 3, h = 3 + r() * 2.5, ry = (r() - 0.5) * 0.6;
+      const g = new THREE.Group(); g.position.set(x, y - 0.1, z); g.rotation.y = ry;
+      const piece = (W, H, D, px, py, pz) => { const m = new THREE.Mesh(new THREE.BoxGeometry(W, H, D), wall); m.position.set(px, py, pz); m.castShadow = m.receiveShadow = true; g.add(m); };
+      const b1 = 0.4 + r() * 0.6, b2 = 0.4 + r() * 0.6;
+      piece(w, h * b1, 0.4, 0, h * b1 / 2, d / 2); piece(w, h, 0.4, 0, h / 2, -d / 2);
+      piece(0.4, h * b2, d, w / 2, h * b2 / 2, 0); piece(0.4, h, d, -w / 2, h / 2, 0);
+      if (r() < 0.6) { const beam = new THREE.Mesh(new THREE.BoxGeometry(w + 0.6, 0.25, 0.25), this.wood); beam.position.set(0, h - 0.2, 0); beam.rotation.z = (r() - 0.5) * 0.5; beam.castShadow = true; g.add(beam); }
+      this.scene.add(g);
+    }
+  }
+
+  // ---------- dead trees on the plateaus and the gorge floor ----------
+  buildForest() {
+    const trunk = new THREE.CylinderGeometry(0.12, 0.3, 1, 5); trunk.translate(0, 0.5, 0);
+    const branch = new THREE.CylinderGeometry(0.04, 0.12, 1, 4); branch.translate(0, 0.5, 0);
+    const bark = new THREE.MeshStandardMaterial({ color: 0x241c17, roughness: 1 });
+    const N = 520, T = new THREE.InstancedMesh(trunk, bark, N), B = new THREE.InstancedMesh(branch, bark, N * 3);
+    const r = rand(33), M = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), p = new THREE.Vector3(), s = new THREE.Vector3();
+    let n = 0, nb = 0;
+    for (let i = 0; i < N * 4 && n < N; i++) {
+      const x = (r() - 0.5) * 520, z = 80 - r() * 260;
+      if (Math.abs(x) < 12 && z > -100 && z < 22) continue;
+      if (Math.hypot(x, z + 120) < 34) continue;
+      if (Math.abs(z - LAYOUT.riverZ(x)) < 7 || Math.abs(z - LAYOUT.emberZ(x)) < 9) continue;
+      const y = heightAt(x, z);
+      if (y > 40) continue;
+      const h = (y < -25 ? 6 : 4) + r() * 6;
+      e.set((r() - 0.5) * 0.25, r() * 6, (r() - 0.5) * 0.25); q.setFromEuler(e);
+      M.compose(p.set(x, y - 0.2, z), q, s.set(1 + h * 0.05, h, 1 + h * 0.05)); T.setMatrixAt(n++, M);
+      for (let k = 0; k < 3; k++) {
+        e.set(0.7 + r() * 0.6, r() * 6.3, 0); q.setFromEuler(e);
+        M.compose(p.set(x, y + h * (0.45 + k * 0.17), z), q, s.set(1, h * (0.35 - k * 0.07), 1)); B.setMatrixAt(nb++, M);
+      }
+    }
+    T.count = n; B.count = nb; T.castShadow = true; this.scene.add(T); this.scene.add(B);
   }
 
   buildProps() {
-    // swords planted in the stone like grave markers, and torn banners: the road of the fallen
     const r = rand(77), steel = mat(0x6d6a66, { metal: 0.8, rough: 0.5 }), cloth = new THREE.MeshStandardMaterial({ color: 0x5a1d16, roughness: 1, side: THREE.DoubleSide });
     for (let i = 0; i < 26; i++) {
       const z = 2 - r() * 92, x = (r() - 0.5) * 10;
@@ -228,15 +438,31 @@ export class World {
       const ban = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 2.2, 1, 6), cloth); ban.position.set(x, 2.9, z + 0.02); ban.castShadow = true;
       ban.userData.sway = r() * 6; this.scene.add(ban); (this.banners ||= []).push(ban);
     }
-    // a collapsed cart and rubble near the first fight
-    this.addBox(1.6, 0.9, 2.6, -3.6, 0.45, -20, this.stoneDark, 0.3);
-    this.obstacles.push({ x: -3.6, z: -20, r: 1.3 });
+    this.addBox(1.6, 0.9, 2.6, -3.6, 0.45, -20, this.stoneDark, 0.3); this.obstacles.push({ x: -3.6, z: -20, r: 1.3 });
     for (let i = 0; i < 30; i++) {
       const s = 0.2 + r() * 0.5;
       const rb = new THREE.Mesh(new THREE.DodecahedronGeometry(s, 0), this.stone);
       rb.position.set((r() - 0.5) * 12, s * 0.4, 4 - r() * 95); rb.rotation.set(r() * 3, r() * 3, r() * 3);
       rb.castShadow = rb.receiveShadow = true; this.scene.add(rb);
     }
+    // dry grass and weeds pushing up through the cracks
+    const gtex = (() => { const cv = document.createElement('canvas'); cv.width = 64; cv.height = 64; const g = cv.getContext('2d'); g.strokeStyle = '#8a7a52'; g.lineWidth = 2.2;
+      for (let i = 0; i < 14; i++) { const x = 8 + Math.random() * 48; g.beginPath(); g.moveTo(32 + (x - 32) * 0.3, 64); g.quadraticCurveTo(x, 40, x + (Math.random() - 0.5) * 20, 8 + Math.random() * 20); g.stroke(); } return new THREE.CanvasTexture(cv); })();
+    const gm = new THREE.MeshStandardMaterial({ map: gtex, alphaTest: 0.4, side: THREE.DoubleSide, color: 0x9a8a62, roughness: 1 });
+    const blade = new THREE.PlaneGeometry(0.55, 0.6); blade.translate(0, 0.3, 0);
+    const G = 700, gA = new THREE.InstancedMesh(blade, gm, G), gB = new THREE.InstancedMesh(blade, gm, G);
+    const M = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), p = new THREE.Vector3(), sc = new THREE.Vector3();
+    for (let i = 0; i < G; i++) {
+      let x, z; const u = r();
+      if (u < 0.45) { x = (r() < 0.5 ? -1 : 1) * (LAYOUT.deckHalfW - 0.6 - r() * 0.8); z = 6 - r() * 100; }
+      else if (u < 0.75) { x = (r() - 0.5) * 18; z = 9 + r() * 10; }
+      else { const a = r() * 6.28, d = 18 + r() * 9; x = Math.sin(a) * d; z = -120 + Math.cos(a) * d; }
+      const y = z > LAYOUT.deckEnd && z < LAYOUT.deckStart ? 0 : Math.max(0, heightAt(x, z));
+      const yaw = r() * 6, k = 0.6 + r() * 0.9;
+      e.set(0, yaw, 0); q.setFromEuler(e); M.compose(p.set(x, y, z), q, sc.set(k, k, k)); gA.setMatrixAt(i, M);
+      e.set(0, yaw + Math.PI / 2, 0); q.setFromEuler(e); M.compose(p, q, sc); gB.setMatrixAt(i, M);
+    }
+    this.scene.add(gA); this.scene.add(gB);
   }
 
   makeFlame(x, y, z, size = 0.5, lit = true) {
@@ -248,8 +474,7 @@ export class World {
     const light = new THREE.PointLight(0xff8a3a, lit ? 6 * size : 0, 10 * size + 4, 1.6); light.position.y = 0.6 * size; grp.add(light);
     grp.visible = lit; this.scene.add(grp);
     const f = { grp, core, outer, light, size, lit, base: 6 * size };
-    this.flames.push(f);
-    return f;
+    this.flames.push(f); return f;
   }
   setFlame(f, on) { f.lit = on; f.grp.visible = on; f.light.intensity = on ? f.base : 0; }
 
@@ -267,46 +492,94 @@ export class World {
 
   buildFogGate() {
     const m = new THREE.ShaderMaterial({
-      transparent: true, depthWrite: false, side: THREE.DoubleSide,
-      uniforms: { t: { value: 0 }, op: { value: 0 } },
+      transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { t: { value: 0 }, op: { value: 0 } },
       vertexShader: 'varying vec2 vU; void main(){ vU = uv; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }',
-      fragmentShader: `varying vec2 vU; uniform float t; uniform float op;
-        float h(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
-        float n(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x), mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x), f.y); }
+      fragmentShader: `varying vec2 vU; uniform float t; uniform float op; ${NOISE_GLSL}
         void main(){ vec2 p = vU*vec2(6.,4.); float v = n(p+vec2(t*.3,-t*.5))*.5 + n(p*2.1+vec2(-t*.4,t*.2))*.3 + n(p*4.3-t*.6)*.2;
           float edge = smoothstep(0.,.12,vU.x)*smoothstep(1.,.88,vU.x)*smoothstep(1.,.75,vU.y);
           vec3 c = mix(vec3(.55,.5,.45), vec3(1.,.8,.5), v*v);
           gl_FragColor = vec4(c, (0.35 + v*.5) * edge * op); }`,
     });
     this.fogGate = new THREE.Mesh(new THREE.PlaneGeometry(LAYOUT.deckHalfW * 2, 9), m);
-    this.fogGate.position.set(0, 4.5, LAYOUT.fogGateZ); this.scene.add(this.fogGate);
-    this.fogGate.visible = false;
+    this.fogGate.position.set(0, 4.5, LAYOUT.fogGateZ); this.scene.add(this.fogGate); this.fogGate.visible = false;
   }
   setFogGate(on) { this.fogGate.visible = on; this.bossLocked = on; }
 
+  // drifting sheets of mist filling the gorge below the bridge
+  buildMist() {
+    this.mistMat = new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, uniforms: { t: { value: 0 }, col: { value: new THREE.Color(0x8a7462) } },
+      vertexShader: 'varying vec2 vU; varying vec3 vW; void main(){ vU = uv; vec4 w = modelMatrix*vec4(position,1.); vW = w.xyz; gl_Position = projectionMatrix*viewMatrix*w; }',
+      fragmentShader: `varying vec2 vU; varying vec3 vW; uniform float t; uniform vec3 col; ${NOISE_GLSL}
+        void main(){ vec2 p = vW.xz*.018 + vec2(t*.01, t*.004);
+          float v = n(p)*.5 + n(p*2.3+3.)*.3 + n(p*5.1)*.2;
+          float edge = smoothstep(0.,.15,vU.x)*smoothstep(1.,.85,vU.x)*smoothstep(0.,.2,vU.y)*smoothstep(1.,.8,vU.y);
+          gl_FragColor = vec4(col, smoothstep(.35,.8,v) * .5 * edge); }`,
+    });
+    for (const y of [-30, -21, -13]) {
+      const pl = new THREE.Mesh(new THREE.PlaneGeometry(600, 86), this.mistMat); pl.rotation.x = -Math.PI / 2; pl.position.set(0, y, -43);
+      pl.renderOrder = 2; this.scene.add(pl);
+    }
+  }
+
   buildParticles() {
-    // Falling ash around the camera
     const N = 1400, pos = new Float32Array(N * 3);
     for (let i = 0; i < N; i++) { pos[i * 3] = (Math.random() - 0.5) * 60; pos[i * 3 + 1] = Math.random() * 25; pos[i * 3 + 2] = (Math.random() - 0.5) * 60; }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     this.ash = new THREE.Points(g, new THREE.PointsMaterial({ map: dot(), color: 0xbdb2a6, size: 0.08, transparent: true, opacity: 0.7, depthWrite: false }));
     this.ash.frustumCulled = false; this.scene.add(this.ash);
-    // Rising embers
-    const E = 160, ep = new Float32Array(E * 3);
-    for (let i = 0; i < E; i++) { ep[i * 3] = (Math.random() - 0.5) * 50; ep[i * 3 + 1] = Math.random() * 18 - 4; ep[i * 3 + 2] = (Math.random() - 0.5) * 50; }
+    const E = 220, ep = new Float32Array(E * 3);
+    for (let i = 0; i < E; i++) { ep[i * 3] = (Math.random() - 0.5) * 50; ep[i * 3 + 1] = Math.random() * 30 - 20; ep[i * 3 + 2] = (Math.random() - 0.5) * 50; }
     const eg = new THREE.BufferGeometry(); eg.setAttribute('position', new THREE.BufferAttribute(ep, 3));
-    this.embers = new THREE.Points(eg, new THREE.PointsMaterial({ map: dot(), color: 0xff8a3a, size: 0.14, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false }));
+    this.embers = new THREE.Points(eg, new THREE.PointsMaterial({ map: dot(), color: 0xff8a3a, size: 0.16, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false }));
     this.embers.frustumCulled = false; this.scene.add(this.embers);
   }
 
+  // smoke rising from the burning city
+  buildSmoke() {
+    const per = 40, N = this.smokeSources.length * per;
+    this.smokeData = [];
+    for (let i = 0; i < N; i++) this.smokeData.push({ s: this.smokeSources[Math.floor(i / per)], life: Math.random() });
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(N * 3), 3));
+    this.smoke = new THREE.Points(g, new THREE.PointsMaterial({ map: dot(), color: 0x2e2622, size: 26, transparent: true, opacity: 0.3, depthWrite: false }));
+    this.smoke.frustumCulled = false; this.scene.add(this.smoke);
+  }
+
+  // crows circling over the gorge
+  buildCrows() {
+    const bodyG = new THREE.ConeGeometry(0.08, 0.4, 4); bodyG.rotateX(Math.PI / 2);
+    const wingG = new THREE.BufferGeometry(); wingG.setAttribute('position', new THREE.BufferAttribute(new Float32Array([0, 0, 0.12, 0, 0, -0.12, 0.55, 0, -0.05]), 3)); wingG.computeVertexNormals();
+    const m = new THREE.MeshBasicMaterial({ color: 0x0c0a09, side: THREE.DoubleSide });
+    this.crows = [];
+    for (let i = 0; i < 9; i++) {
+      const c = new THREE.Group(); c.add(new THREE.Mesh(bodyG, m));
+      const l = new THREE.Mesh(wingG, m), rr = new THREE.Mesh(wingG, m); rr.scale.x = -1; c.add(l); c.add(rr);
+      c.scale.setScalar(1.6); this.scene.add(c);
+      this.crows.push({ c, l, rr, cx: (Math.random() - 0.5) * 60, cz: -30 - Math.random() * 40, rad: 14 + Math.random() * 18, y: 14 + Math.random() * 16, sp: 0.15 + Math.random() * 0.12, ph: Math.random() * 6, dir: Math.random() < 0.5 ? 1 : -1 });
+    }
+  }
+
+  // faint shafts of sunlight breaking through the smoke over the capital
+  buildLightShafts() {
+    this.shaftMat = new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, uniforms: { t: { value: 0 } },
+      vertexShader: 'varying vec2 vU; void main(){ vU = uv; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }',
+      fragmentShader: 'varying vec2 vU; uniform float t; void main(){ float a = smoothstep(0.,.5,vU.x)*smoothstep(1.,.5,vU.x) * smoothstep(0.,.4,vU.y) * (1.-vU.y*.6); gl_FragColor = vec4(1.,.7,.4, a*(.09+.03*sin(t*.3+vU.y*3.))); }',
+    });
+    const r = rand(5);
+    for (let i = 0; i < 6; i++) {
+      const s = new THREE.Mesh(new THREE.PlaneGeometry(10 + r() * 14, 170), this.shaftMat);
+      s.position.set(-60 + r() * 120, 40, -190 - r() * 80); s.rotation.set(0, (r() - 0.5) * 0.6, -0.35 + (r() - 0.5) * 0.2);
+      this.scene.add(s);
+    }
+  }
+
   update(dt, center) {
-    this.time += dt;
-    const t = this.time;
-    // ash drifts down and sideways, wrapped to a box around the player
+    this.time += dt; const t = this.time;
     const a = this.ash.geometry.attributes.position, A = a.array;
     for (let i = 0; i < A.length; i += 3) {
       A[i] += (0.6 + Math.sin(t * 0.5 + i) * 0.3) * dt; A[i + 1] -= (0.9 + (i % 7) * 0.08) * dt; A[i + 2] += Math.cos(t * 0.3 + i) * 0.2 * dt;
-      if (A[i + 1] < -1) A[i + 1] += 25;
+      if (A[i + 1] < -4) A[i + 1] += 25;
       A[i] = center.x + ((A[i] - center.x + 30) % 60 + 60) % 60 - 30;
       A[i + 2] = center.z + ((A[i + 2] - center.z + 30) % 60 + 60) % 60 - 30;
     }
@@ -314,32 +587,48 @@ export class World {
     const e = this.embers.geometry.attributes.position, E = e.array;
     for (let i = 0; i < E.length; i += 3) {
       E[i] += Math.sin(t + i) * 0.4 * dt; E[i + 1] += (0.8 + (i % 5) * 0.2) * dt;
-      if (E[i + 1] > 16) E[i + 1] = -6;
+      if (E[i + 1] > 16) E[i + 1] = -30;
       E[i] = center.x + ((E[i] - center.x + 25) % 50 + 50) % 50 - 25;
       E[i + 2] = center.z + ((E[i + 2] - center.z + 25) % 50 + 50) % 50 - 25;
     }
     e.needsUpdate = true;
+    const sp = this.smoke.geometry.attributes.position.array;
+    for (let i = 0; i < this.smokeData.length; i++) {
+      const d = this.smokeData[i]; d.life += dt * 0.03; if (d.life > 1) d.life -= 1;
+      const u = d.life, s = d.s;
+      sp[i * 3] = s.x + Math.sin(i * 1.7) * 3 + u * 30; sp[i * 3 + 1] = s.y + u * 90; sp[i * 3 + 2] = s.z + Math.cos(i * 2.3) * 3 - u * 10;
+    }
+    this.smoke.geometry.attributes.position.needsUpdate = true;
     for (const f of this.flames) if (f.lit) {
       const fl = 0.85 + Math.sin(t * 13 + f.grp.position.x) * 0.08 + Math.sin(t * 23 + f.grp.position.z) * 0.07;
       f.outer.scale.set(1, fl * 1.1, 1); f.core.scale.set(1, fl, 1); f.light.intensity = f.base * fl;
     }
+    for (const c of this.crows) {
+      const ang = c.ph + t * c.sp * c.dir;
+      c.c.position.set(c.cx + Math.cos(ang) * c.rad, c.y + Math.sin(t * 0.4 + c.ph) * 2, c.cz + Math.sin(ang) * c.rad);
+      c.c.rotation.y = -ang * c.dir + (c.dir > 0 ? Math.PI : 0); c.c.rotation.z = 0.25 * c.dir;
+      const flap = Math.sin(t * 9 + c.ph) * 0.6; c.l.rotation.z = flap; c.rr.rotation.z = -flap;
+    }
     if (this.banners) for (const b of this.banners) b.rotation.y = Math.sin(t * 1.3 + b.userData.sway) * 0.25;
     if (this.fogGate.visible) { this.fogGate.material.uniforms.t.value = t; const u = this.fogGate.material.uniforms.op; u.value = Math.min(1, u.value + dt); }
+    this.emberMat.uniforms.t.value = t; this.mistMat.uniforms.t.value = t; this.shaftMat.uniforms.t.value = t;
+    for (const l of this.emberLights) l.intensity = 260 * (0.9 + Math.sin(t * 2 + l.position.x) * 0.1);
+    if (this.boat) { this.boat.position.y = -1.05 + Math.sin(t * 1.2) * 0.05; this.boat.rotation.z = Math.sin(t * 0.9) * 0.03; }
     this.sky.position.copy(center);
   }
 
-  // Keep a character on walkable ground
+  // Keep a character on walkable ground: the landing, the deck and the courtyard
   clamp(p, r = 0.4) {
     const L = LAYOUT, P = L.plaza;
-    if (p.z > L.deckEnd) {
+    if (p.z > L.deckStart - 0.5) {
+      p.x = Math.max(-L.landing.halfW + r, Math.min(L.landing.halfW - r, p.x));
+      p.z = Math.min(L.landing.zMax - r, p.z);
+      if (p.z < L.deckStart + 0.5) p.x = Math.max(-L.deckHalfW + 0.5 + r, Math.min(L.deckHalfW - 0.5 - r, p.x));
+    } else if (p.z > L.deckEnd) {
       p.x = Math.max(-L.deckHalfW + 0.5 + r, Math.min(L.deckHalfW - 0.5 - r, p.x));
-      p.z = Math.min(L.deckStart - 0.5 - r, p.z);
     } else {
       const dx = p.x - P.x, dz = p.z - P.z, d = Math.hypot(dx, dz), max = P.r - 1.2 - r;
-      if (d > max) {
-        // allow the opening onto the causeway
-        if (!(dz > 0 && Math.abs(p.x) < L.deckHalfW - 0.5 - r)) { p.x = P.x + dx / d * max; p.z = P.z + dz / d * max; }
-      }
+      if (d > max && !(dz > 0 && Math.abs(p.x) < L.deckHalfW - 0.5 - r)) { p.x = P.x + dx / d * max; p.z = P.z + dz / d * max; }
     }
     if (this.bossLocked && p.z > L.fogGateZ - 1 - r) p.z = L.fogGateZ - 1 - r;
     for (const o of this.obstacles) {

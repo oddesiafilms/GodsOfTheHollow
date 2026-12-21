@@ -5,7 +5,8 @@ A dark-fantasy action RPG prototype. **Stage 1: the Causeway of Ash.**
 Play in the browser: https://oddesiafilms.github.io/GodsOfTheHollow/
 
 ## What's in Stage 1
-- The Kingdom of Ash causeway: a ruined bridge over an abyss, ash and embers, two shrines
+- An opening conversation with Wenna the ferrywoman, who explains the Fall and gives the objective (shown on screen)
+- The Kingdom of Ash: a great stone causeway on arches across a burned gorge with a river of embers, from a ferry landing and ruined village to the walled capital on its hill; dead forests, mist, smoke, crows, two shrines
 - The full sword system: 4-hit combo, charged heavy, directional attacks while locked on, block, parry (with a gold-glint cue) and perfect parry, dodge roll, stamina, posture breaks and three finisher variants, healing flasks
 - Special moves: riposte, launcher + air combo + slam, dash stab, flip slam, backflip, side flip, vault over enemies, spin slash out of dodges, pause combo (Crescent Cleave), backstabs
 - Ashen Arts: Ember Step (teleport behind and strike) and Cinder Cyclone (spinning fire)
@@ -22,9 +23,11 @@ Characters are stand-in shapes; Stage 2 replaces them with Tripo models.
 | Guard (tap = parry) | GUARD | LB / LT | K or right click |
 | Dodge | DODGE | B / A | Space |
 | Ashen Arts (tap / hold) | ARTS | Y | F |
-| Launcher or dash stab | swipe up | D-pad up | Q |
-| Flip slam | swipe down | D-pad down | Z |
-| Lock on | LOCK | R3 | L |
+| Dodge back / left / right | swipe the screen that way | B + stick | Space + stick |
+| Rolling slash | swipe forward | | |
+| Launcher or dash stab | swipe up on ATTACK | D-pad up | Q |
+| Flip slam | swipe down on ATTACK | D-pad down | Z |
+| Lock on (tap again: switch, hold: release) | LOCK | R3 | L |
 | Heal | HEAL | X | R |
 | Rest at shrine | REST | D-pad right | E |
 

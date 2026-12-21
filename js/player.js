@@ -24,6 +24,7 @@ export const ATTACKS = {
   airSlam:  { clip: 'airSlam', speed: 1.0, windows: [], combo: 9, cancel: 0.6, dmg: 38, post: 34, cost: 8, lunge: 0, weight: 2.4, air: true, slam: 3.0 },
   flipSlam: { clip: 'flipSlam', speed: 1.0, windows: [[0.56, 0.66]], combo: 0.8, cancel: 0.75, dmg: 44, post: 40, range: 3.0, arc: 100, cost: 24, lunge: 4.2, weight: 2.4, iframe: [0.04, 0.44], flip: true, shock: 2.6, label: 'FLIP SLAM' },
   spinSlash:{ clip: 'spin', speed: 1.25, windows: [[0.2, 0.34]], combo: 0.42, cancel: 0.4, dmg: 28, post: 22, range: 2.8, arc: 360, cost: 12, lunge: 1.4, weight: 1.6, spinY: true, next: 'light2' },
+  rollSlash:{ clip: 'rise', speed: 1.15, windows: [[0.14, 0.27]], combo: 0.42, cancel: 0.4, dmg: 30, post: 24, range: 2.9, arc: 120, cost: 6, lunge: 1.6, weight: 1.6, label: 'ROLLING SLASH', next: 'light2' },
   crescent: { clip: 'crescent', speed: 1.0, windows: [[0.32, 0.5]], combo: 0.75, cancel: 0.65, dmg: 44, post: 40, range: 3.2, arc: 270, cost: 20, lunge: 1.6, weight: 2.3, armor: true, label: 'CRESCENT CLEAVE' },
   emberSlash:{ clip: 'emberSlash', speed: 1.15, windows: [[0.13, 0.23]], combo: 0.4, cancel: 0.4, dmg: 42, post: 48, range: 2.8, arc: 130, cost: 0, lunge: 1.0, weight: 2.2, next: 'light2' },
 };
@@ -72,7 +73,13 @@ export class Player {
     this.time += dt; this.t += dt;
     const g = this.game;
     if (this.state !== 'dead') this.regen(dt);
-    for (const a of ['attack', 'dodge', 'heal', 'swipeUp', 'swipeDown']) if (inp.pressed[a]) { this.buffer = a; this.bufferT = 0.32; }
+    for (const a of ['attack', 'dodge', 'heal', 'swipeUp', 'swipeDown']) if (inp.pressed[a]) { this.buffer = a; this.bufferT = 0.32; this.dodgeDir = null; this.rollStrike = false; }
+    // screen swipes are dodges in that direction; swiping forward rolls into a slash
+    const SW = { swipeBack: { x: 0, y: -1 }, swipeLeft: { x: -1, y: 0 }, swipeRight: { x: 1, y: 0 }, swipeFwd: { x: 0, y: 1 } };
+    for (const k in SW) if (inp.pressed[k]) {
+      this.buffer = 'dodge'; this.bufferT = 0.32; this.dodgeDir = SW[k]; this.rollStrike = k === 'swipeFwd';
+      if (k === 'swipeBack') { this.doubleDodge = this.time - this.lastDodgePress < 0.35; this.lastDodgePress = this.time; }
+    }
     if (inp.pressed.attack && this.state === 'attack') this.pressCt = this.t * this.atk.speed;
     this.bufferT -= dt; if (this.bufferT <= 0) this.buffer = null;
     if (inp.pressed.guard) this.guardPressT = this.time;
@@ -232,7 +239,8 @@ export class Player {
     if (this.charge > 0.25) this.game.fx.emberRise(this.trail._tip, 1);
     if (this.game.lockTarget) this.yaw = turnToward(this.yaw, yawTo(this.pos, this.game.lockTarget.pos), dt * 8);
     else if (mv.mag > 0.3) this.yaw = turnToward(this.yaw, Math.atan2(mv.x, mv.z), dt * 6);
-    if (inp.pressed.dodge) { this._chargeFx = false; return this.beginDodge(mv); }
+    if (inp.pressed.dodge || this.buffer === 'dodge') { this._chargeFx = false; this.buffer = null; return this.beginDodge(mv); }
+    if (this.buffer === 'swipeUp' || this.buffer === 'swipeDown') { this._chargeFx = false; const b = this.buffer; this.buffer = null; return b === 'swipeUp' ? this.swipeUpMove(mv) : this.beginAttack('flipSlam', mv); }
     if (this.time - this.riposteT < 0.7) { this._chargeFx = false; this.riposteT = -9; return this.beginAttack('riposte', mv); }
     if (!inp.held.attack || this.charge >= 1.1) {
       this._chargeFx = false;
@@ -381,11 +389,13 @@ export class Player {
 
   // ---------- dodge, flips and the vault ----------
   beginDodge(mv) {
+    if (this.dodgeDir) { mv = this.moveVector({ move: this.dodgeDir }); this.dodgeDir = null; }
+    this.strikeAfter = this.rollStrike; this.rollStrike = false;
     const t = this.game.lockTarget;
     const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw);
     let fwd = 0, side = 0;
     if (mv.mag > 0.2) { fwd = (mv.x * fx + mv.z * fz) / mv.mag; side = (mv.x * fz - mv.z * fx) / mv.mag; }
-    if (t && mv.mag > 0.2) {
+    if (t && mv.mag > 0.2 && !this.strikeAfter) {
       const d = flatDist(this.pos, t.pos);
       if (fwd > 0.7 && d < 3.4 + t.radius) return this.beginFlip('vault', t);
       if (Math.abs(side) > 0.65) return this.beginFlip('side', null, Math.sign(side));
@@ -393,12 +403,14 @@ export class Player {
     this.spend(20);
     const dir = mv.mag > 0.2 ? Math.atan2(mv.x, mv.z) : this.yaw + Math.PI;
     this.dodgeYaw = dir; this.setState('dodge', 'roll', { blend: 0.04 });
+    if (this.strikeAfter) this.game.hud.moveName('ROLLING SLASH');
     if (!t) this.yaw = dir;
     sfx.dodge();
   }
   stDodge(dt, inp, mv) {
     const u = this.t / 0.5;
     if (this.doubleDodge && this.t < 0.3) { this.doubleDodge = false; this.st += 20; return this.beginFlip('back'); }
+    if (this.strikeAfter && this.t >= 0.36) { this.strikeAfter = false; this.spin.x = this.spin.z = 0; return this.beginAttack('rollSlash', mv); }
     this.iframe = this.t >= RULES.dodgeIFrames[0] && this.t <= RULES.dodgeIFrames[1];
     const sp = u < 0.75 ? 9.2 * (1 - u * 0.6) : 2;
     this.vel.set(Math.sin(this.dodgeYaw) * sp, 0, Math.cos(this.dodgeYaw) * sp);

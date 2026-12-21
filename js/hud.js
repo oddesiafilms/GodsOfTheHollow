@@ -89,7 +89,12 @@ export class HUD {
     if (++this.swipes >= 3) document.getElementById('swipeHint').classList.add('gone');
   }
   toast(text, dur = 2.2) { const e = this.el.toast; e.textContent = text; e.classList.remove('hidden'); this.toastT = dur; }
-  prompt(text) { const e = this.el.prompt; if (!text) { e.classList.add('hidden'); this.el.use.classList.add('hidden'); return; } e.textContent = text; e.classList.remove('hidden'); this.el.use.classList.remove('hidden'); }
+  prompt(text, label = 'Rest') {
+    const e = this.el.prompt;
+    if (!text) { e.classList.add('hidden'); if (!document.body.classList.contains('editing')) this.el.use.classList.add('hidden'); return; }
+    e.textContent = text; e.classList.remove('hidden'); this.el.use.classList.remove('hidden');
+    const s = this.el.use.querySelector('span'); if (s.textContent !== label) s.textContent = label;
+  }
   big(l1, l2 = '', cls = '', dur = 3.5) { const e = this.el; e.bigL1.textContent = l1; e.bigL2.textContent = l2; e.big.className = cls; this.bigT = dur; }
   damageFlash() { this.vig.style.opacity = 1; clearTimeout(this._vt); this._vt = setTimeout(() => this.vig.style.opacity = 0, 160); }
   say(lines) { this.captionQ.push(...lines); if (this.captionT <= 0) this.nextCaption(); }

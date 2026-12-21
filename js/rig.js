@@ -25,7 +25,8 @@ const cyl = (r1, r2, h, s = 8) => new THREE.CylinderGeometry(r1, r2, h, s);
 function buildSword(kind, materials) {
   const w = new THREE.Group(); w.rotation.x = Math.PI / 2;   // blade along +Z when the arm hangs
   const steel = materials.steel, dark = materials.dark, trim = materials.trim;
-  if (kind === 'sword') {
+  if (kind === 'none') { w.userData.len = 0.3; }
+  else if (kind === 'sword') {
     mesh(cyl(0.022, 0.026, 0.2), dark, 0, 0.0, 0, w);              // grip
     mesh(new THREE.SphereGeometry(0.035, 8, 6), trim, 0, -0.11, 0, w); // pommel
     mesh(box(0.26, 0.035, 0.05), trim, 0, 0.11, 0, w);              // crossguard

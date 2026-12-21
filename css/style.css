@@ -157,3 +157,21 @@ input[type=range] { width: 170px; accent-color: var(--ember); }
 #fade.on { opacity: 1; }
 #rotate { position: fixed; inset: 0; z-index: 50; background: var(--ink); display: flex; align-items: center; justify-content: center; font: 600 22px var(--display); letter-spacing: 3px; }
 #loading { position: fixed; inset: 0; z-index: 60; background: var(--ink); display: flex; align-items: center; justify-content: center; font: 400 18px var(--display); letter-spacing: 8px; }
+
+/* ================= Dialogue & objective ================= */
+#dialog { position: fixed; inset: 0; z-index: 18; display: flex; align-items: flex-end; justify-content: center; padding-bottom: max(5vh, env(safe-area-inset-bottom));
+  background: linear-gradient(transparent 55%, rgba(0,0,0,.55)); }
+.dlg-inner { position: relative; width: min(860px, 88vw); padding: 20px 30px 18px; background: linear-gradient(rgba(14,11,9,.93), rgba(8,6,5,.95));
+  border-top: 1px solid rgba(201,167,106,.6); border-bottom: 1px solid rgba(201,167,106,.6); box-shadow: 0 0 40px rgba(0,0,0,.7); animation: rise .35s ease-out; }
+#dlgWho { font: 600 13px var(--display); letter-spacing: 5px; color: var(--gold); margin-bottom: 8px; }
+#dlgText { font-size: clamp(16px, 2vw, 21px); line-height: 1.55; min-height: 3.1em; color: #efe4cf; }
+#dlgNext { position: absolute; right: 22px; bottom: 10px; font: 600 11px var(--display); letter-spacing: 2px; color: var(--gold-hi); opacity: 0; transition: opacity .25s; }
+#dlgNext.show { opacity: .85; animation: nudge 1s infinite; }
+@keyframes nudge { 50% { transform: translateX(4px); } }
+body.talking #touch, body.talking #bars, body.talking #flask, body.talking #objective { opacity: 0; pointer-events: none; }
+#objective { position: fixed; top: max(18px, env(safe-area-inset-top)); right: max(80px, calc(env(safe-area-inset-right) + 74px)); z-index: 6; pointer-events: none;
+  text-align: right; max-width: 34vw; transition: opacity .3s; }
+#objective .lbl { display: block; font: 600 10px var(--display); letter-spacing: 4px; color: var(--ember); margin-bottom: 3px; }
+#objText { font: 400 15px var(--display); letter-spacing: 1px; color: var(--bone); text-shadow: 0 0 8px #000, 0 0 3px #000; }
+#objective.new #objText { animation: objflash 2.4s ease-out; }
+@keyframes objflash { 0% { color: #fff3d0; text-shadow: 0 0 14px #ff8a3a, 0 0 4px #000; } 100% { color: var(--bone); } }

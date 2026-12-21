@@ -12,8 +12,11 @@ import { Player } from './player.js';
 import { Footman, Hound, Warden } from './enemies.js';
 import { Tokens, DIFFICULTY, yawTo, flatDist, angleDiff } from './combat.js';
 import { HUD } from './hud.js';
+import { CLIPS } from './anims.js';
+import { LINES } from './story.js';
 import { initAudio, sfx, setTension } from './audio.js';
 import { UI, store } from './ui.js';
+import { Story, setObjective } from './story.js';
 
 const Q = new URLSearchParams(location.search);
 
@@ -39,10 +42,11 @@ class Game {
     this.hud = new HUD();
     this.tokens = new Tokens();
     this.player = new Player(this);
+    this.story = new Story(this);
     this.enemies = [];
     this.spawnEnemies();
     this.camYaw = 0; this.camPitch = 0.28; this.camDist = 5.4; this.camLook = new THREE.Vector3(); this.zoomT = 0;
-    this.lockTarget = null; this.timeScale = 1; this.hitstopT = 0; this.slowT = 0;
+    this.lockTarget = null; this.lockHold = -1; this.timeScale = 1; this.hitstopT = 0; this.slowT = 0;
     this.mode = 'title'; this.bossActive = false; this.bossDefeated = false; this.hints = new Set();
     this.checkpoint = LAYOUT.shrines[0];
     this.setupComposer();
@@ -121,15 +125,14 @@ class Game {
     this.mode = 'play';
     this.resize();
     if (Q.has('boss')) { this.checkpoint = LAYOUT.shrines[1]; this.world.shrineObjs[1].lit = true; this.world.setFlame(this.world.shrineObjs[1].flame, true); this.respawn(); return; }
-    // opening: wake on the stones as the ferrywoman speaks
-    this.player.setState('cutscene', 'kneelBroken'); this.player.anim.t = 1.5;
-    if (Q.has('nocap')) { this.player.setState('move', 'getUp'); return; }
-    this.hud.say([
-      { who: 'WENNA GRAFT', text: 'Easy now. You slept a long time. Longer than the ash has been falling.' },
-      { who: 'WENNA GRAFT', text: 'This causeway leads to the old capital. Seven shards wait somewhere past it.' },
-      { who: 'WENNA GRAFT', text: 'The dead still keep this road. Show them you remember how to hold a blade.', dur: 3.6 },
-    ]);
-    setTimeout(() => { if (this.player.state === 'cutscene') { this.player.setState('move', 'getUp', { blend: 0.2 }); this.hint('move'); } }, 9000);
+    // opening: wake on the ferry dock; Wenna explains what has happened and what to do
+    const W = LAYOUT.wenna, p = this.player;
+    p.yaw = Math.atan2(W.x - p.pos.x, W.z - p.pos.z);
+    const begin = () => { setObjective('Cross the Causeway of Ash and reach the capital'); this.hint('move'); };
+    if (Q.has('nocap')) { begin(); return; }
+    p.setState('cutscene', 'kneelBroken'); p.anim.t = 1.6;
+    this.camYaw = p.yaw + Math.PI;
+    this.introWake = 1.4;
   }
 
   pause(on) {
@@ -146,10 +149,11 @@ class Game {
     const touch = !document.getElementById('touch').classList.contains('hidden');
     const H = {
       move: touch ? 'Left side: move · Right side: drag to look' : 'WASD to move · drag the mouse to look',
-      lock: touch ? 'Enemies ahead. Tap LOCK to focus on one.' : 'Enemies ahead. Press L to lock on.',
+      lock: touch ? 'Enemies ahead. Tap LOCK to focus on one. Tap again to switch, hold to let go' : 'Enemies ahead. Press L to lock on. Tap to switch, hold to let go',
       parry: touch ? 'Gold glint on their blade? Tap GUARD to parry' : 'Gold glint on their blade? Tap K to parry',
       riposte: touch ? 'Perfect parry! Tap ATTACK now to riposte' : 'Perfect parry! Attack now to riposte',
-      swipe: touch ? 'Swipe up near an enemy to launch them. Swipe down to Flip Slam' : 'Q near an enemy to launch them. Z to Flip Slam',
+      swipe: touch ? 'Swipe up on ATTACK near an enemy to launch them. Swipe down on it to Flip Slam' : 'Q near an enemy to launch them. Z to Flip Slam',
+      dodgeSwipe: touch ? 'Swipe the screen to dodge. Swipe forward to roll into a slash' : '',
       vault: touch ? 'Locked on and close: push toward them + DODGE to vault over' : 'Locked on and close: push toward them + Space to vault over',
       broken: touch ? 'Posture broken! ATTACK for a finisher' : 'Posture broken! Attack for a finisher',
       red: 'Red flash: it cannot be parried. Dodge!',
@@ -190,6 +194,7 @@ class Game {
     this.slowmo(0.25, 1.4);
     setTimeout(() => {
       this.hud.big('WARDEN FALLEN', 'The causeway is open', '', 5);
+      setObjective('Enter the capital and find the first Crown Shard');
       this.world.setFogGate(false); setTension(0.2);
       this.hud.say([
         { who: 'WENNA GRAFT', text: 'Three hundred years at his post, and no one ever told him to stand down.', dur: 4 },
@@ -206,7 +211,7 @@ class Game {
 
   placeAtCheckpoint(initial = false) {
     const c = this.checkpoint;
-    const pos = new THREE.Vector3(c.x - 1.6, 0, c.z - 1.6);
+    const pos = c.id === 'start' ? new THREE.Vector3(LAYOUT.spawn.x, 0, LAYOUT.spawn.z) : new THREE.Vector3(c.x - 1.6, 0, c.z - 1.6);
     this.player.reset(pos, Math.PI);
     this.camYaw = 0; this.camPitch = 0.28;
     this.camLook.copy(pos).setY(1.5);
@@ -217,13 +222,14 @@ class Game {
     for (const e of this.enemies) { if (e === this.boss && this.bossDefeated) continue; e.reset(); }
     if (this.bossDefeated) { this.boss.state = 'gone'; this.boss.root.visible = false; this.boss.alive = false; }
     this.bossActive = false; this.world.setFogGate(false); this.world.fogGate.material.uniforms.op.value = 0;
+    if (!this.bossDefeated) setObjective('Cross the Causeway of Ash and reach the capital');
     if (!this.bossDefeated) for (const f of this.world.braziers) this.world.setFlame(f, false);
     this.hud.clearCaptions(); setTension(0);
     this.lockTarget = null;
   }
 
   // ---------- lock-on ----------
-  pickTarget(dirSign = 0) {
+  pickTarget(dirSign = 0, anyAngle = false) {
     const fwd = new THREE.Vector3(); this.camera.getWorldDirection(fwd);
     const camYawF = Math.atan2(fwd.x, fwd.z);
     let best = null, bestScore = Infinity;
@@ -233,7 +239,7 @@ class Game {
       const a = angleDiff(camYawF, yawTo(this.camera.position, e.pos));
       if (dirSign && Math.sign(-a) !== dirSign) continue;
       const score = Math.abs(a) * 8 + d;
-      if (Math.abs(a) < 1.3 && score < bestScore) { best = e; bestScore = score; }
+      if ((anyAngle || Math.abs(a) < 1.3) && score < bestScore) { best = e; bestScore = score; }
     }
     return best;
   }
@@ -273,6 +279,14 @@ class Game {
     let sim = dt * this.timeScale;
     if (this.hitstopT > 0) { this.hitstopT -= dt; sim *= 0.03; }
 
+    // the opening: stand up, then Wenna speaks
+    if (this.introWake > 0) {
+      this.introWake -= dt;
+      if (this.introWake <= 0.6 && !this._stood) { this._stood = true; this.player.anim.play(CLIPS.getUp, { blend: 0.2, speed: 0.8 }); }
+      if (this.introWake <= 0) this.story.talk(LINES.opening, () => { setObjective('Cross the Causeway of Ash and reach the capital'); this.hint('move'); });
+    }
+    this.story.update(dt, inp);
+    if (this.story.active) inp = { ...inp, pressed: {}, held: {}, released: {}, move: { x: 0, y: 0 }, cam: { x: 0, y: 0 } };
     this.updateLock(inp);
     if (Q.has('god')) this.player.hp = this.player.maxHp;
     this.player.update(sim, inp);
@@ -285,10 +299,19 @@ class Game {
     this.hud.update(dt, this);
   }
 
+  // LOCK: tap to lock on; while locked, tap to switch to the next enemy, hold to let go
   updateLock(inp) {
     if (inp.pressed.lock) {
-      if (this.lockTarget) this.lockTarget = null;
-      else { this.lockTarget = this.pickTarget(); if (!this.lockTarget) this.camYawSnap = true; }
+      if (!this.lockTarget) { this.lockTarget = this.pickTarget(); if (!this.lockTarget) this.camYawSnap = true; this.lockHold = -1; }
+      else this.lockHold = 0;
+    }
+    if (this.lockHold >= 0 && inp.held.lock) {
+      this.lockHold += 1 / 60;
+      if (this.lockHold > 0.45) { this.lockTarget = null; this.lockHold = -1; this.hud.toast('Lock released', 0.8); }
+    }
+    if (inp.released.lock && this.lockHold >= 0) {
+      this.lockHold = -1;
+      const n = this.pickTarget(0, true); if (n) this.lockTarget = n;
     }
     if (this.lockTarget && inp.lockSwipe) { const n = this.pickTarget(inp.lockSwipe); if (n) this.lockTarget = n; }
     const t = this.lockTarget;
@@ -298,6 +321,7 @@ class Game {
   updateTriggers(dt, inp) {
     const p = this.player;
     if (p.pos.z < -12) this.hint('lock');
+    if (p.pos.z < -33 && !document.getElementById('touch').classList.contains('hidden')) this.hint('dodgeSwipe');
     if (!this.hints.has('parry') && this.enemies.some(e => e.state === 'attack' && !e.isBoss && e.distP() < 4)) this.hint('parry');
     if (this.enemies.some(e => e.tele && e.state === 'attack' && e.distP() < 9)) this.hint('red');
     if (p.flame >= 50) this.hint('flame');
@@ -307,10 +331,14 @@ class Game {
     // shrines
     let near = null;
     for (const s of this.world.shrineObjs) if (flatDist(p.pos, s) < 2.6) near = s;
-    if (near && p.alive && !this.bossActive) {
+    if (this.story.active) { /* dialogue owns the screen */ }
+    else if (near && p.alive && !this.bossActive) {
       if (!near.lit) { near.lit = true; this.world.setFlame(near.flame, true); sfx.shrine(); this.hud.big('SHRINE KINDLED', near.name, '', 2.6); this.checkpoint = near; }
-      this.hud.prompt('REST');
+      this.hud.prompt('REST', 'Rest');
       if (inp.pressed.use) this.rest(near);
+    } else if (this.story.near && p.alive && p.state === 'move') {
+      this.hud.prompt('TALK', 'Talk');
+      if (inp.pressed.use) this.story.talkAgain();
     } else this.hud.prompt(null);
     // boss arena
     if (!this.bossActive && !this.bossDefeated && p.alive && p.pos.z < LAYOUT.fogGateZ - 1.5 && this.boss.state === 'dormant') this.beginBoss();
@@ -329,7 +357,7 @@ class Game {
   beginBoss() {
     this.bossActive = true; this.world.setFogGate(true);
     this.lockTarget = null; this.player.setState('cutscene'); this.player.vel.set(0, 0, 0);
-    this.introT = 3.4; this.boss.awaken(); setTension(0.8);
+    this.introT = 3.4; this.boss.awaken(); setTension(0.8); setObjective('Defeat the Hollow Warden');
     this.hud.big(this.boss.name.toUpperCase(), this.boss.title, '', 3.2);
   }
   endBossIntro() { if (this.player.state === 'cutscene') { this.player.setState('move'); this.player.anim.stop(0.2); this.lockTarget = this.boss; } }
@@ -343,6 +371,7 @@ class Game {
   }
   updateCamera(dt, inp) {
     const p = this.player, t = this.lockTarget;
+    if (this.story.active) { this.story.camera(this.camera, this.camLook, dt); return; }
     const intro = this.introT > 0; if (intro) { this.introT -= dt; if (this.introT <= 0) this.endBossIntro(); }
     this.camPitch = THREE.MathUtils.clamp(this.camPitch + inp.cam.y * 0.0035, -0.15, 0.95);
     if (t && !intro) {

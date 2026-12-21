@@ -1,7 +1,7 @@
 // Unified input: touch (stick + buttons + camera drag), keyboard + mouse, and gamepad.
 // Game code reads one snapshot per frame from input.poll().
 
-const BUTTONS = ['attack', 'guard', 'dodge', 'flame', 'lock', 'heal', 'use', 'pause', 'swipeUp', 'swipeDown'];
+const BUTTONS = ['attack', 'guard', 'dodge', 'flame', 'lock', 'heal', 'use', 'pause', 'swipeUp', 'swipeDown', 'swipeFwd', 'swipeBack', 'swipeLeft', 'swipeRight'];
 
 export class Input {
   constructor(canvas) {
@@ -119,9 +119,11 @@ export class Input {
       if (!t) return;
       const dt = performance.now() - t.t, dx = e.clientX - t.sx, dy = e.clientY - t.sy;
       const swipe = dt < 320 && Math.hypot(dx, dy) > 55;
-      if (swipe && Math.abs(dy) > Math.abs(dx) * 1.2) { const a = dy < 0 ? 'swipeUp' : 'swipeDown'; this._set('touch', a, true); this._set('touch', a, false); this.onSwipe?.(a, t.sx, t.sy, e.clientX, e.clientY); }
-      else if (swipe) this.lockSwipe = Math.sign(dx);
-      else if (!t.live) { this.cam.x += t.bx; this.cam.y += t.by; }
+      // swipes on the open screen are dodges: back, forward (roll into a swing), left, right
+      if (swipe) {
+        const a = Math.abs(dy) > Math.abs(dx) ? (dy < 0 ? 'swipeFwd' : 'swipeBack') : (dx < 0 ? 'swipeLeft' : 'swipeRight');
+        this.tap(a); this.onSwipe?.(a, t.sx, t.sy, e.clientX, e.clientY);
+      } else if (!t.live) { this.cam.x += t.bx; this.cam.y += t.by; }
       camTouches.delete(e.pointerId);
     };
     this.canvas.addEventListener('pointerup', endCam);
@@ -131,12 +133,21 @@ export class Input {
     document.querySelectorAll('.tbtn').forEach(btn => {
       const act = btn.dataset.act;
       const ids = new Set();
+      let sw = null;   // swipe tracking on the Attack button
       btn.addEventListener('pointerdown', e => {
         e.preventDefault(); e.stopPropagation();
         this.usingTouch = true;
         ids.add(e.pointerId); btn.setPointerCapture(e.pointerId);
         btn.classList.add('on'); this._set('touch', act, true);
-        if (navigator.vibrate && act === 'attack') { /* light feedback handled by game */ }
+        if (act === 'attack') sw = { x: e.clientX, y: e.clientY, t: performance.now(), done: false };
+      });
+      if (act === 'attack') btn.addEventListener('pointermove', e => {
+        if (!sw || sw.done || !ids.has(e.pointerId)) return;
+        const dx = e.clientX - sw.x, dy = e.clientY - sw.y;
+        if (performance.now() - sw.t < 380 && Math.abs(dy) > 42 && Math.abs(dy) > Math.abs(dx)) {
+          sw.done = true; const a = dy < 0 ? 'swipeUp' : 'swipeDown';
+          this.tap(a); this.onSwipe?.(a, sw.x, sw.y, e.clientX, e.clientY);
+        }
       });
       const up = e => {
         if (!ids.has(e.pointerId)) return;
@@ -197,6 +208,8 @@ export class Input {
     for (const b of BUTTONS) { this.pressed[b] = false; this.released[b] = false; }
     return snap;
   }
+
+  tap(a) { this._set('touch', a, true); this._set('touch', a, false); }
 
   // For automated tests
   inject(action, down) { this._set('key', action, down); }
