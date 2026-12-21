@@ -643,35 +643,25 @@ export class World {
       if (Math.abs(z - LAYOUT.riverZ(x)) < 7 || (Math.abs(x) < 12 && z < 22)) continue;
       (i % 2 ? roots : rootsS).push({ x, y: heightAt(x, z) - 0.1, z, s: 0.8 + r() * 0.8, ry: r() * 6.28 });
     }
-    // pink wildflowers: clumps on the riverbank and around the landing, a few pushing up between the bridge stones
-    const peri = [], sorrel = [];
-    const clump = (cx, cz, n, rad, sz, y0 = null) => {
-      for (let k = 0; k < n; k++) {
-        const a = r() * 6.28, d = Math.sqrt(r()) * rad, x = cx + Math.cos(a) * d, z = cz + Math.sin(a) * d;
-        if (y0 === null && Math.abs(z - LAYOUT.riverZ(x)) < 5.2) continue;          // not in the water
-        const y = y0 ?? heightAt(x, z);
-        (r() < 0.6 ? peri : sorrel).push({ x, y: y - 0.02, z, s: sz * (0.8 + r() * 0.5), ry: r() * 6.28 });
-      }
+    // light pink flowering bushes: the one soft colour left in the ash, set where the eye lands
+    const pink = [];
+    const bush = (x, z, s, y0 = null) => {
+      if (y0 === null && Math.abs(z - LAYOUT.riverZ(x)) < 5.5) return;          // not in the water
+      pink.push({ x, y: (y0 ?? heightAt(x, z)) - 0.06, z, s: s * (0.85 + r() * 0.35), ry: r() * 6.28, rx: (r() - 0.5) * 0.12, rz: (r() - 0.5) * 0.12 });
     };
-    for (let i = 0; i < 72; i++) {
-      const x = (r() - 0.5) * 70, z = 9 + r() * 30;
-      if (Math.abs(x - 3.4) < 2.5 && z < 30 && z > 17) continue;                       // keep the jetty path clear
-      if (Math.abs(x) < 3 && z < 15) continue;                                           // and the start of the road
-      clump(x, z, 5 + Math.floor(r() * 7), 1.5, 2.4);
-    }
-    for (let i = 0; i < 22; i++) {   // between the bridge stones, at the foot of the parapets
-      const side = r() < 0.5 ? -1 : 1;
-      clump(side * (LAYOUT.deckHalfW - 0.75 - r() * 0.4), 4 - r() * 96, 3 + Math.floor(r() * 3), 0.45, 1.8, 0);
-    }
-    for (let i = 0; i < 10; i++) { const a = r() * 6.28, R = LAYOUT.plaza.r - 3 - r() * 2; clump(Math.cos(a) * R, LAYOUT.plaza.z + Math.sin(a) * R, 4 + Math.floor(r() * 4), 0.9, 2.1, 0); }
-    // beds in the open, where the eye lands: the shrine, Wenna's spot, both edges of the road onto the bridge
     const S0 = LAYOUT.shrines[0], W0 = LAYOUT.wenna;
-    for (let k = 0; k < 7; k++) { const a = k / 7 * 6.28 + 0.4; clump(S0.x + Math.cos(a) * 1.7, S0.z + Math.sin(a) * 1.7, 3, 0.5, 2.0); }
-    for (let k = 0; k < 4; k++) clump(W0.x + 1.6 + k * 0.9, W0.z - 1.2 + (k % 2) * 0.8, 3, 0.5, 2.0);
-    for (let z = 8.5; z < 18; z += 1.9) { clump(-3.4 - r() * 0.6, z, 3, 0.55, 2.1); clump(3.0 + r() * 0.6, z, 3, 0.55, 2.1); }
-    for (let z = 2; z > -90; z -= 6.5) { const side = (Math.round(z) % 2) ? 1 : -1; clump(side * (LAYOUT.deckHalfW - 0.8), z - r() * 2, 4, 0.5, 2.0, 0); }
-    placeScan(this.scene, 'periwinkle_plant', peri, { shadow: false, far: 85 }); placeScan(this.scene, 'shrub_sorrel_01', sorrel, { shadow: false, far: 65 });
-    this.flowerCount = peri.length + sorrel.length;
+    for (let k = 0; k < 4; k++) { const a = k / 4 * 6.28 + 0.6; bush(S0.x + Math.cos(a) * 2.0, S0.z + Math.sin(a) * 2.0, 1.1); }   // around the first shrine
+    bush(W0.x + 1.9, W0.z - 0.9, 1.2); bush(W0.x + 2.8, W0.z + 0.3, 0.95);                                                          // beside Wenna
+    for (let z = 9; z < 18; z += 3.2) { bush(-3.9 - r() * 0.8, z, 1.1); bush(3.6 + r() * 0.8, z + 1.4, 1.0); }                       // both edges of the road
+    for (let i = 0; i < 30; i++) {                                                                                                    // across the bank and the slopes
+      const x = (r() - 0.5) * 80, z = 9 + r() * 32;
+      if (Math.abs(x - 3.4) < 2.5 && z < 30 && z > 17) continue; if (Math.abs(x) < 3.2 && z < 18) continue;
+      bush(x, z, 1.0 + r() * 0.6); if (r() < 0.5) bush(x + (r() - 0.5) * 2.2, z + (r() - 0.5) * 2.2, 0.8);
+    }
+    for (let z = 1; z > -90; z -= 9) { const side = (Math.round(z / 9) % 2) ? 1 : -1; bush(side * (LAYOUT.deckHalfW - 1.0), z - r() * 3, 0.7, 0); }   // grown up against the parapets
+    for (let i = 0; i < 8; i++) { const a = r() * 6.28, R = LAYOUT.plaza.r - 3.2 - r() * 1.5; bush(Math.cos(a) * R, LAYOUT.plaza.z + Math.sin(a) * R, 1.1, 0); }
+    this.buildPinkBushes(pink);
+    this.flowerCount = pink.length;
     placeScan(this.scene, 'fern_02', ferns, { shadow: false, far: 90 }); placeScan(this.scene, 'pine_roots', roots, { shadow: false, far: 110 }); placeScan(this.scene, 'single_root', rootsS, { shadow: false, far: 80 });
     // dry grass: real scanned grass clumps (Poly Haven, CC0) on crossed cards that sway in the wind
     const gtex = new THREE.TextureLoader().load('assets/tex/ph_drygrass.png'); gtex.colorSpace = THREE.SRGBColorSpace; gtex.anisotropy = 4;
@@ -735,6 +725,39 @@ export class World {
     grp.visible = lit; this.scene.add(grp);
     const f = { grp, core, outer, halo, light, size, lit, base: 6 * size, tex, ph: Math.random() * 32 };
     this.flames.push(f); return f;
+  }
+  // light pink flowering bushes: blossom-cluster cards (cut from scanned leaves and flowers) around a dome, lit as one soft mound
+  buildPinkBushes(items) {
+    if (!items.length) return;
+    const rnd = rand(909), N = 44, pos = [], nor = [], uv = [], idx = [];
+    const C = new THREE.Vector3(0, 0.32, 0), up = new THREE.Vector3(0, 1, 0), t1 = new THREE.Vector3(), t2 = new THREE.Vector3(), n = new THREE.Vector3(), p = new THREE.Vector3();
+    for (let i = 0; i < N; i++) {
+      const th = rnd() * 6.283, ph = Math.acos(1 - rnd() * 1.25);            // mostly the upper and outer part of the dome
+      p.set(Math.sin(ph) * Math.cos(th) * 0.5, 0.36 + Math.cos(ph) * 0.34, Math.sin(ph) * Math.sin(th) * 0.5);
+      n.copy(p).sub(C).normalize().add(new THREE.Vector3(rnd() - 0.5, rnd() - 0.5, rnd() - 0.5).multiplyScalar(0.7)).normalize();
+      t1.crossVectors(Math.abs(n.y) > 0.9 ? new THREE.Vector3(1, 0, 0) : up, n).normalize(); t2.crossVectors(n, t1);
+      const a = rnd() * 6.283, ca = Math.cos(a), sa = Math.sin(a), s = 0.3 + rnd() * 0.14;
+      const u = t1.clone().multiplyScalar(ca).addScaledVector(t2, sa).multiplyScalar(s), v = t1.clone().multiplyScalar(-sa).addScaledVector(t2, ca).multiplyScalar(s);
+      const b = pos.length / 3;
+      for (const [k, l, uu, vv] of [[-1, -1, 0, 0], [1, -1, 1, 0], [1, 1, 1, 1], [-1, 1, 0, 1]]) {
+        const q = p.clone().addScaledVector(u, k).addScaledVector(v, l); q.y = Math.max(0.02, q.y);
+        pos.push(q.x, q.y, q.z);
+        const sn = q.clone().sub(C).normalize().addScaledVector(up, 0.35).normalize();   // a round normal: the bush shades as one mound
+        nor.push(sn.x, sn.y, sn.z); uv.push(uu, vv);
+      }
+      idx.push(b, b + 1, b + 2, b, b + 2, b + 3);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx);
+    const tex = new THREE.TextureLoader().load('assets/tex/pink_blossom.png'); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+    const m = new THREE.MeshStandardMaterial({ map: tex, alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.82, metalness: 0 });
+    const im = new THREE.InstancedMesh(g, m, items.length), M = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), sc = new THREE.Vector3(), c = new THREE.Color();
+    items.forEach((it, i) => {
+      q.setFromEuler(e.set(it.rx || 0, it.ry || 0, it.rz || 0)); sc.set(it.s * (0.95 + rnd() * 0.2), it.s * (0.85 + rnd() * 0.3), it.s * (0.95 + rnd() * 0.2));
+      M.compose(new THREE.Vector3(it.x, it.y, it.z), q, sc); im.setMatrixAt(i, M);
+      im.setColorAt(i, c.setHSL(0.94 + rnd() * 0.04, 0.35 + rnd() * 0.3, 0.82 + rnd() * 0.12));   // pale pink to soft rose
+    });
+    im.castShadow = true; im.receiveShadow = true; this.scene.add(im); this.pinkBushes = im;
   }
   haloTex() {
     if (!this._halo) {

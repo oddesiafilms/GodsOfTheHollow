@@ -7,7 +7,7 @@ import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 export const SCAN = {};
 export const SCAN_NAMES = ['gothic_statue', 'namaqualand_cliff_01', 'namaqualand_cliff_02', 'namaqualand_boulder_02', 'namaqualand_boulder_03', 'namaqualand_boulder_05',
   'rock_07', 'rock_09', 'dead_tree_trunk_02', 'tree_stump_01', 'tree_stump_02', 'dead_quiver_trunk', 'large_castle_door', 'kite_shield', 'wooden_barrels_01',
-  'wooden_crate_01', 'dry_branches_medium_01', 'root_cluster_01', 'fern_02', 'pine_roots', 'single_root', 'periwinkle_plant', 'shrub_sorrel_01'];
+  'wooden_crate_01', 'dry_branches_medium_01', 'root_cluster_01', 'fern_02', 'pine_roots', 'single_root'];
 
 // one shared colour grade so scans from different shoots sit in the same ashen world
 const GRADE = { sat: 0.7, tint: new THREE.Color(0xd9d0c4) };
@@ -15,7 +15,7 @@ const TINT = { dead_quiver_trunk: 0x3c332c, dead_tree_trunk_02: 0x6a5e54, tree_s
   fern_02: 0xb8c0a0, pine_roots: 0x5a5048, single_root: 0x5a5048,
   namaqualand_cliff_01: 0x9a948e, namaqualand_cliff_02: 0x9a948e, namaqualand_boulder_02: 0x8c8782, namaqualand_boulder_03: 0x8c8782, namaqualand_boulder_05: 0x8c8782, gothic_statue: 0xb0aaa2 };
 const ROCKY = new Set(['namaqualand_cliff_01', 'namaqualand_cliff_02', 'namaqualand_boulder_02', 'namaqualand_boulder_03', 'namaqualand_boulder_05', 'gothic_statue']);
-const FLOWERS = new Set(['periwinkle_plant', 'shrub_sorrel_01']);   // the one splash of colour left in the ash: keep it
+const FLOWERS = new Set(['pink_bush']);   // the one splash of colour left in the ash: keep it
 function grade(m, name) {
   m = m.clone(); m.color.multiply(GRADE.tint); if (TINT[name]) m.color.multiply(new THREE.Color(TINT[name]));
   const sat = ROCKY.has(name) ? 0.35 : name === 'fern_02' ? 0.85 : FLOWERS.has(name) ? 1.0 : GRADE.sat;
