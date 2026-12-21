@@ -67,6 +67,9 @@ function buildSword(kind, materials) {
   return w;
 }
 
+// a weapon on its own (dropped in the world)
+export function buildDropped(kind) { const M = { steel: mat(0x8a8682, { metal: 0.6, rough: 0.6 }), dark: mat(0x1d1714), trim: mat(0x6a5a40, { metal: 0.6 }) }; const w = buildSword(kind, M); w.rotation.set(0, 0, 0); w.traverse(o => { o.castShadow = true; }); return w; }
+
 // ---------- Humanoid ----------
 export function buildHumanoid(o = {}) {
   const {

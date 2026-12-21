@@ -1,5 +1,6 @@
 // Real photo-scanned models (Poly Haven, CC0), reduced in Blender for the game. They keep their own scanned textures.
 import * as THREE from 'three';
+import { chunked, CHUNKS, varyColor } from './kit.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 
@@ -39,17 +40,17 @@ export async function loadScans() {
   }));
 }
 
-export function placeScan(scene, name, items, { shadow = true, receive = true } = {}) {
+export function placeScan(scene, name, items, { shadow = true, receive = true, far = 1e9 } = {}) {
   const parts = SCAN[name]; if (!parts || !items.length) return [];
   const M = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), p = new THREE.Vector3(), s = new THREE.Vector3(), out = [];
-  for (const part of parts) {
-    const im = new THREE.InstancedMesh(part.geo, part.mat, items.length);
-    items.forEach((it, i) => {
+  for (const group of chunked(items)) for (const part of parts) {
+    const im = new THREE.InstancedMesh(part.geo, part.mat, group.length);
+    group.forEach((it, i) => {
       e.set(it.rx || 0, it.ry || 0, it.rz || 0, 'YXZ'); q.setFromEuler(e);
       const k = it.s ?? 1;
-      M.compose(p.set(it.x, it.y, it.z), q, s.set(k * (it.sx ?? 1), k * (it.sy ?? 1), k * (it.sz ?? 1))); im.setMatrixAt(i, M);
+      M.compose(p.set(it.x, it.y, it.z), q, s.set(k * (it.sx ?? 1), k * (it.sy ?? 1), k * (it.sz ?? 1))); im.setMatrixAt(i, M); im.setColorAt(i, varyColor(it));
     });
-    im.castShadow = shadow; im.receiveShadow = receive; im.computeBoundingSphere();
+    im.castShadow = shadow; im.receiveShadow = receive; im.computeBoundingSphere(); im.userData.far = far; if (far < 1e9) CHUNKS.push(im);
     scene.add(im); out.push(im);
   }
   return out;

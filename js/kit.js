@@ -72,6 +72,11 @@ export function triMaterial(texName, { color = 0xffffff, scale = 3, rough = 0.92
         float stain = smoothstep(.55, .8, texture2D(tC, vec2(vTP.x * .13 + vTP.z * .11, vTP.y * .02)).g) * (1. - tw.y);
         diffuseColor.rgb *= mix(vec3(1.), vec3(.55, .6, .47), foot * .8) * (1. - stain * .25);
         #ifdef PUDDLES
+          float macro = texture2D(tC, vTP.xz / 61.).g * .6 + texture2D(tN, vTP.xz / 29.).g * .4;
+          diffuseColor.rgb *= mix(.78, 1.12, smoothstep(.3, .7, macro));
+          float lane = 1. - smoothstep(1.2, 3.2, abs(vTP.x)), edgeD = smoothstep(4.4, 6.2, abs(vTP.x));
+          diffuseColor.rgb *= (1. + lane * .1) * (1. - edgeD * .3);
+          diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(.85, .9, .78), edgeD * .5);
           float pm = smoothstep(.5, .53, texture2D(tC, vTP.xz / 17.).g * .5 + texture2D(tN, vTP.xz / 7.).r * .5 + .14) * smoothstep(.9, .99, tw.y) * step(vTP.y, .05);
           diffuseColor.rgb *= mix(1., .38, pm); vPm = pm;
         #endif`)
@@ -102,26 +107,45 @@ export function kitMaterials() {
   return MATS;
 }
 
+// Split items into 48 m cells so the renderer can skip whole groups that are off-screen or far away.
+export const CHUNKS = [];
+// no two copies the same: each gets its own weathering tone from where it stands
+const _c = new THREE.Color();
+export function varyColor(it) {
+  if (it.tint) return _c.setRGB(it.tint, it.tint, it.tint);
+  const h = Math.sin(it.x * 12.9898 + it.z * 78.233) * 43758.5453, f = h - Math.floor(h), g = (Math.sin(it.x * 3.1 + it.z * 7.7) * 0.5 + 0.5);
+  const v = 0.8 + f * 0.3; return _c.setRGB(v * (0.97 + g * 0.06), v, v * (1.03 - g * 0.08));
+}
+export function chunked(items, cell = 48) {
+  const g = new Map();
+  for (const it of items) { const key = Math.floor(it.x / cell) + ',' + Math.floor(it.z / cell); if (!g.has(key)) g.set(key, []); g.get(key).push(it); }
+  return [...g.values()];
+}
+// Hide small things beyond their draw distance (called once per frame by the world).
+export function cullChunks(cam) {
+  for (const m of CHUNKS) { const s = m.boundingSphere; if (!s) continue; m.visible = cam.distanceTo(s.center) - s.radius < m.userData.far; }
+}
+
 // Place many copies of a kit piece as instanced meshes. Each item: { x, y, z, ry, rx, rz, s, sx, sy, sz }.
-export function placeKit(scene, name, items, { shadow = true, receive = true, slot = null } = {}) {
+export function placeKit(scene, name, items, { shadow = true, receive = true, slot = null, far = 1e9 } = {}) {
   const parts = KIT[name]; if (!parts || !items.length) return [];
   const M = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), p = new THREE.Vector3(), s = new THREE.Vector3();
   const mats = kitMaterials(), out = [];
-  for (const part of parts) {
-    const im = new THREE.InstancedMesh(part.geo, mats[slot || part.slot] || mats.stone, items.length);
-    items.forEach((it, i) => {
+  for (const group of chunked(items)) for (const part of parts) {
+    const im = new THREE.InstancedMesh(part.geo, mats[slot || part.slot] || mats.stone, group.length);
+    group.forEach((it, i) => {
       e.set(it.rx || 0, it.ry || 0, it.rz || 0); q.setFromEuler(e);
-      const k = it.s ?? 1;
-      M.compose(p.set(it.x, it.y, it.z), q, s.set(k * (it.sx ?? 1), k * (it.sy ?? 1), k * (it.sz ?? 1)));
+      const k2 = it.s ?? 1;
+      M.compose(p.set(it.x, it.y, it.z), q, s.set(k2 * (it.sx ?? 1), k2 * (it.sy ?? 1), k2 * (it.sz ?? 1)));
       im.setMatrixAt(i, M);
+      im.setColorAt(i, varyColor(it));
     });
     im.castShadow = shadow; im.receiveShadow = receive;
-    im.computeBoundingSphere();
+    im.computeBoundingSphere(); im.boundingSphere && (im.userData.far = far); if (far < 1e9) CHUNKS.push(im);
     scene.add(im); out.push(im);
   }
   return out;
 }
-
 // A single, movable copy of a kit piece (for things that animate, like the ferry).
 export function kitGroup(name, { shadow = true } = {}) {
   const g = new THREE.Group(), mats = kitMaterials();

@@ -1,5 +1,6 @@
 // Story: Wenna on the ferry dock, the dialogue box, and the objective line.
 import * as THREE from 'three';
+import { dressRig } from './skin.js';
 import { buildHumanoid, Animator } from './rig.js';
 import { P, humanoidLoco } from './anims.js';
 import { LAYOUT } from './world.js';
@@ -44,6 +45,7 @@ export class Story {
     const cap = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.1, 4), new THREE.MeshStandardMaterial({ color: 0x1a1410 })); cap.position.y = 0.16; cap.rotation.y = Math.PI / 4; lantern.add(cap);
     this.lampLight = new THREE.PointLight(0xffa050, 5, 9, 1.6); lantern.add(this.lampLight);
     rig.J.rHand.add(lantern);
+    dressRig(rig, 'wenna', { height: 1.74, yaw: -Math.PI / 2 });   // the Tripo-made Wenna (her lantern hangs at her belt)
     this.anim = new Animator(rig);
     const W = LAYOUT.wenna;
     this.pos = new THREE.Vector3(W.x, 0, W.z); this.yaw = Math.PI + 0.6;

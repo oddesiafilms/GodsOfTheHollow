@@ -7,6 +7,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { Input } from './input.js';
 import { World, LAYOUT, loadTerrainData } from './world.js';
 import { loadKit } from './kit.js';
@@ -47,7 +48,7 @@ class Game {
     new RGBELoader().load('assets/sky/overcast_1k.hdr', t => { t.mapping = THREE.EquirectangularReflectionMapping; this.scene.environment = pm.fromEquirectangular(t).texture; t.dispose(); });
     this.input = new Input(this.canvas);
     this.fx = new FX(this.scene, this.camera);
-    this.world = new World(this.scene, this.quality);
+    this.world = new World(this.scene, this.quality); this.world.camera = this.camera;
     this.hud = new HUD();
     this.tokens = new Tokens();
     this.player = new Player(this);
@@ -91,6 +92,13 @@ class Game {
   setupComposer() {
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
+    // contact shadows: ground-truth ambient occlusion darkens wherever things meet (switchable in settings)
+    this.gtao = new GTAOPass(this.scene, this.camera, innerWidth, innerHeight);
+    this.gtao.output = GTAOPass.OUTPUT.Default;
+    this.gtao.updateGtaoMaterial({ radius: 0.9, distanceExponent: 1.4, thickness: 1.5, scale: 1.25, samples: 12, distanceFallOff: 1, screenSpaceRadius: false });
+    this.gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 12 });
+    this.gtao.blendIntensity = 0.85;
+    this.composer.addPass(this.gtao);
     this.bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth / 2, innerHeight / 2), 0.4, 0.5, 0.9);
     this.composer.addPass(this.bloom);
     this.composer.addPass(new OutputPass());
@@ -103,13 +111,17 @@ class Game {
           c = (c - .5) * uCon + .5 + uBri;
           c = mix(vec3(dot(c, vec3(.299,.587,.114))), c, uSat);
           c = uLift + c * (uGain - uLift);
+          float lum = dot(c, vec3(.299,.587,.114));   // cool shadows, warm highlights
+          c *= mix(vec3(.93, .97, 1.06), vec3(1.05, 1.0, .93), smoothstep(.15, .75, lum));
           float v = smoothstep(.95, .3, length(vUv - .5) * 1.25); c *= mix(1. - uVig, 1., v);
           gl_FragColor = vec4(clamp(c, 0., 1.), 1.); }` });
     this.composer.addPass(this.grade);
     // the look, tuned against real overcast photos with clear air fixed (tools/tune.py)
-    this.setLook({"exposure": 1.1125, "contrast": 0.9025, "saturation": 0.87, "hemi": 1.55, "sun": 2.8, "bright": 0.0325, "env": 0.5125, "fogDensity": 0.0032, "haze": 0.35, "mist": 0.35, "shafts": 0.45, "fogL": 1.0, "skyExp": 1.05});
+    this.setLook({"exposure": 1.1125, "contrast": 0.9025, "saturation": 0.87, "hemi": 1.55, "sun": 2.8, "bright": 0.0325, "env": 0.5125, "fogDensity": 0.0032, "haze": 0.35, "mist": 0.35, "shafts": 0.0, "fogL": 1.0, "skyExp": 1.05});
   }
+  applyAO() { if (this.gtao) this.gtao.enabled = !!this.ao && this.quality === 'high'; }
   applyQuality() {
+    this.applyAO();
     const hi = this.quality === 'high';
     const dpr = Math.min(devicePixelRatio || 1, hi ? 1.5 : 1);
     this.renderer.setPixelRatio(dpr);
@@ -443,7 +455,7 @@ class Game {
     if (p.fog) { this.scene.fog.color.copy(C(p.fog)); s.uHaze.value.copy(C(p.fog)); }
     if (p.fogDensity != null) this.scene.fog.density = p.fogDensity;
     if (p.fogL != null) { const c = new THREE.Color(0x75604f).multiplyScalar(p.fogL); this.scene.fog.color.copy(c); s.uHaze.value.copy(c); }
-    if (p.mist != null) W.mistMat.uniforms.amt.value = p.mist; if (p.shafts != null) W.shaftMat.uniforms.amt.value = p.shafts;
+    if (p.mist != null) W.mistMat.uniforms.amt.value = p.mist; if (p.shafts != null && W.shaftMat) W.shaftMat.uniforms.amt.value = p.shafts;
     if (p.sun != null) W.sun.intensity = p.sun; if (p.sunColor) W.sun.color.copy(C(p.sunColor));
     if (p.hemi != null) W.hemi.intensity = p.hemi; if (p.fill != null) W.fill.intensity = p.fill;
     if (p.env != null) this.scene.environmentIntensity = p.env;

@@ -7,7 +7,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 
 export const SKINS = {};
-export async function loadSkins(list = { knight: 'assets/chars/ashborn_knight.glb', undead_footman: 'assets/chars/undead_footman.glb', undead_pilgrim: 'assets/chars/undead_pilgrim.glb', undead_sergeant: 'assets/chars/undead_sergeant.glb' }) {
+export async function loadSkins(list = { knight: 'assets/chars/ashborn_knight.glb', undead_footman: 'assets/chars/undead_footman.glb', undead_pilgrim: 'assets/chars/undead_pilgrim.glb', undead_sergeant: 'assets/chars/undead_sergeant.glb', wenna: 'assets/chars/wenna.glb' }) {
   const gl = new GLTFLoader(); gl.setMeshoptDecoder(MeshoptDecoder);
   await Promise.all(Object.entries(list).map(async ([k, url]) => {
     try { SKINS[k] = await gl.loadAsync(url); } catch (e) { console.warn('skin failed', k, e); }

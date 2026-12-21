@@ -34,6 +34,8 @@ export class UI {
     const q = $('qualBtn'), d = $('diffBtn'), s = $('sndBtn'), v = $('vibBtn'), sens = $('sensSlider');
     q.textContent = game.quality === 'high' ? 'High' : 'Low';
     q.addEventListener('click', () => { game.quality = game.quality === 'high' ? 'low' : 'high'; store.set('goth.quality', game.quality); game.applyQuality(); q.textContent = game.quality === 'high' ? 'High' : 'Low'; });
+    const ao = $('aoBtn'); game.ao = store.get('goth.ao', 'off') === 'on'; ao.textContent = game.ao ? 'On' : 'Off'; game.applyAO();
+    ao.addEventListener('click', () => { game.ao = !game.ao; ao.textContent = game.ao ? 'On' : 'Off'; store.set('goth.ao', game.ao ? 'on' : 'off'); game.applyAO(); });
     const showDiff = () => { d.textContent = game.diff.label; $('diffNote').textContent = DIFF_NOTES[game.diffKey]; };
     showDiff();
     d.addEventListener('click', () => {
