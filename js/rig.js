@@ -296,5 +296,6 @@ export class Animator {
     h.position.y = h.userData.baseY ?? (h.userData.baseY = h.position.y);
     h.position.y = h.userData.baseY + lift; h.position.z = fwd;
     this.current = pose;
+    if (this.rig.afterPose) this.rig.afterPose();
   }
 }

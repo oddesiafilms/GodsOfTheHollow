@@ -1,6 +1,7 @@
 // The player: movement, the sword system, flips, special moves, the Ashen Arts, defense and healing.
 import * as THREE from 'three';
 import { buildHumanoid, Animator } from './rig.js';
+import { dressRig } from './skin.js';
 import { CLIPS, P, humanoidLoco } from './anims.js';
 import { RULES, yawTo, angleDiff, turnToward, flatDist, inArc, facingAttacker } from './combat.js';
 import { sfx } from './audio.js';
@@ -37,6 +38,7 @@ export class Player {
   constructor(game) {
     this.game = game;
     this.rig = buildHumanoid({ armor: 0x6f6c68, trim: 0xb08a48, cloth: 0x2f2620, capeColor: 0x5a1f18, helm: 'knight' });
+    dressRig(this.rig, 'knight', { yaw: -Math.PI / 2 });
     this.anim = new Animator(this.rig);
     this.root = this.rig.root; game.scene.add(this.root);
     this.trail = game.fx.trail(0xffe6b8);
