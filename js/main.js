@@ -9,6 +9,7 @@ import { Input } from './input.js';
 import { World, LAYOUT, loadTerrainData } from './world.js';
 import { loadKit } from './kit.js';
 import { loadScans } from './scan.js';
+import { loadChars } from './chars.js';
 import { FX } from './fx.js';
 import { Player } from './player.js';
 import { Footman, Hound, Warden } from './enemies.js';
@@ -416,7 +417,7 @@ class Game {
   render() { if (this.quality === 'high') this.composer.render(); else this.renderer.render(this.scene, this.camera); }
 }
 
-Promise.all([loadTerrainData(), loadKit(), loadScans()]).then(() => { try { new Game(); }
+Promise.all([loadTerrainData(), loadKit(), loadScans(), loadChars()]).then(() => { try { new Game(); }
 catch (e) {
   document.getElementById('loading').textContent = 'Could not start: ' + e.message;
   console.error(e);

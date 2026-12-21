@@ -41,7 +41,7 @@ function tex(name, srgb) {
 }
 
 // World-space triplanar material: colour and normal map projected along the three axes and blended by the surface normal.
-export function triMaterial(texName, { color = 0xffffff, scale = 3, rough = 0.92, metal = 0, normal = 0.8, vertexColors = true, contrast = 1, gain = 1, sat = 0.7 } = {}) {
+export function triMaterial(texName, { color = 0xffffff, scale = 3, rough = 0.92, metal = 0, normal = 0.8, vertexColors = true, contrast = 1, gain = 1, sat = 0.7, local = false } = {}) {
   const m = new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal, vertexColors });
   const U = { tC: { value: tex(texName + '_c', true) }, tN: { value: tex(texName + '_n', false) }, uS: { value: scale }, uNS: { value: normal }, uK: { value: contrast }, uG: { value: gain }, uSat: { value: sat } };
   m.onBeforeCompile = sh => {
@@ -49,12 +49,13 @@ export function triMaterial(texName, { color = 0xffffff, scale = 3, rough = 0.92
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vTP; varying vec3 vTN;')
       .replace('#include <fog_vertex>', `#include <fog_vertex>
         vec4 tp = vec4(transformed, 1.0); vec3 tn = objectNormal;
+        ${local ? 'vTP = transformed; vTN = normalize(objectNormal);' : ''}
         #ifdef USE_INSTANCING
           tp = instanceMatrix * tp; tn = mat3(instanceMatrix) * tn;
         #endif
-        vTP = (modelMatrix * tp).xyz; vTN = normalize(mat3(modelMatrix) * tn);`);
+        ${local ? '' : 'vTP = (modelMatrix * tp).xyz; vTN = normalize(mat3(modelMatrix) * tn);'}`);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-        varying vec3 vTP; varying vec3 vTN; uniform sampler2D tC, tN; uniform float uS, uNS, uK, uG, uSat;`)
+        varying vec3 vTP; varying vec3 vTN; uniform sampler2D tC, tN; uniform float uS, uNS, uK, uG, uSat; ${local ? 'uniform mat3 normalMatrix;' : ''}`)
       .replace('#include <map_fragment>', `
         vec3 tw = pow(abs(vTN), vec3(4.)); tw /= (tw.x + tw.y + tw.z);
         vec3 tcol = texture2D(tC, vTP.zy / uS).rgb * tw.x + texture2D(tC, vTP.xz / uS).rgb * tw.y + texture2D(tC, vTP.xy / uS).rgb * tw.z;
@@ -69,7 +70,7 @@ export function triMaterial(texName, { color = 0xffffff, scale = 3, rough = 0.92
         { vec3 nx = texture2D(tN, vTP.zy / uS).xyz * 2. - 1., ny = texture2D(tN, vTP.xz / uS).xyz * 2. - 1., nz = texture2D(tN, vTP.xy / uS).xyz * 2. - 1.;
           vec3 wn = normalize(vTN);
           vec3 p = wn + uNS * (vec3(0., nx.y, nx.x) * tw.x + vec3(ny.x, 0., ny.y) * tw.y + vec3(nz.x, nz.y, 0.) * tw.z);
-          normal = normalize((viewMatrix * vec4(normalize(p), 0.)).xyz); }`);
+          normal = ${local ? 'normalize(normalMatrix * normalize(p))' : 'normalize((viewMatrix * vec4(normalize(p), 0.)).xyz)'}; }`);
   };
   return m;
 }

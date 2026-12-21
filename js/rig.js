@@ -1,6 +1,7 @@
 // Stand-in characters built from simple shapes, plus a keyframe animator.
 // In Stage 2 these get replaced by rigged Tripo models; the combat code does not care which.
 import * as THREE from 'three';
+import { CHAR, charMaterials, addPart } from './chars.js';
 
 const matCache = new Map();
 export function mat(color, { metal = 0.2, rough = 0.7, emissive = 0x000000, ei = 1 } = {}) {
@@ -70,58 +71,62 @@ export function buildHumanoid(o = {}) {
   const root = new THREE.Group();
   const body = new THREE.Group(); body.scale.setScalar(scale); root.add(body);
   const J = {};
+  const look = o.look || (helm === 'warden' ? 'warden' : helm === 'hood' ? (eyes ? 'pilgrim' : 'wenna') : eyes ? 'undead' : 'knight');
+  if (CHAR.p_cuirass && look !== 'wenna') buildArmoured(body, J, look, bulk, { armor, trim, cloth, under });
+  else {
   J.hips = joint('hips', body, 0, 0.95, 0);
-  mesh(box(0.34 * bulk, 0.2, 0.22), M.under, 0, 0, 0, J.hips);
-  mesh(box(0.38 * bulk, 0.26, 0.26), M.cloth, 0, -0.12, 0, J.hips);               // tasset skirt
-  J.spine = joint('spine', J.hips, 0, 0.08, 0);
-  mesh(box(0.3 * bulk, 0.22, 0.2), M.under, 0, 0.1, 0, J.spine);
-  J.chest = joint('chest', J.spine, 0, 0.22, 0);
-  mesh(box(0.44 * bulk, 0.36, 0.26), M.armor, 0, 0.14, 0, J.chest);
-  mesh(box(0.3 * bulk, 0.22, 0.06), M.armor, 0, 0.16, 0.13, J.chest);              // breastplate ridge
-  mesh(box(0.46 * bulk, 0.05, 0.28), M.trim, 0, -0.03, 0, J.chest);                // belt
-  J.neck = joint('neck', J.chest, 0, 0.33, 0);
-  J.head = joint('head', J.neck, 0, 0.05, 0);
-  if (helm === 'knight') {
-    mesh(cyl(0.12, 0.13, 0.26, 10), M.armor, 0, 0.12, 0, J.head);
-    mesh(new THREE.SphereGeometry(0.125, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2), M.armor, 0, 0.25, 0, J.head);
-    mesh(box(0.2, 0.025, 0.02), M.dark, 0, 0.15, 0.125, J.head);                  // visor slit
-    mesh(box(0.025, 0.14, 0.24), M.trim, 0, 0.3, -0.01, J.head);                   // crest
-  } else if (helm === 'hood') {
-    mesh(new THREE.SphereGeometry(0.13, 10, 8), M.cloth, 0, 0.13, -0.01, J.head);
-    mesh(new THREE.ConeGeometry(0.13, 0.2, 10), M.cloth, 0, 0.27, -0.04, J.head).rotation.x = -0.35;
-    mesh(box(0.17, 0.12, 0.05), M.dark, 0, 0.11, 0.1, J.head);
-  } else if (helm === 'warden') {
-    mesh(cyl(0.14, 0.15, 0.3, 6), M.armor, 0, 0.14, 0, J.head);
-    mesh(new THREE.ConeGeometry(0.16, 0.18, 6), M.armor, 0, 0.38, 0, J.head);
-    for (const s of [-1, 1]) {   // antler-like crown horns
-      const h = mesh(new THREE.ConeGeometry(0.03, 0.34, 5), M.trim, 0.12 * s, 0.4, 0, J.head);
-      h.rotation.z = -0.6 * s;
+    mesh(box(0.34 * bulk, 0.2, 0.22), M.under, 0, 0, 0, J.hips);
+    mesh(box(0.38 * bulk, 0.26, 0.26), M.cloth, 0, -0.12, 0, J.hips);               // tasset skirt
+    J.spine = joint('spine', J.hips, 0, 0.08, 0);
+    mesh(box(0.3 * bulk, 0.22, 0.2), M.under, 0, 0.1, 0, J.spine);
+    J.chest = joint('chest', J.spine, 0, 0.22, 0);
+    mesh(box(0.44 * bulk, 0.36, 0.26), M.armor, 0, 0.14, 0, J.chest);
+    mesh(box(0.3 * bulk, 0.22, 0.06), M.armor, 0, 0.16, 0.13, J.chest);              // breastplate ridge
+    mesh(box(0.46 * bulk, 0.05, 0.28), M.trim, 0, -0.03, 0, J.chest);                // belt
+    J.neck = joint('neck', J.chest, 0, 0.33, 0);
+    J.head = joint('head', J.neck, 0, 0.05, 0);
+    if (helm === 'knight') {
+      mesh(cyl(0.12, 0.13, 0.26, 10), M.armor, 0, 0.12, 0, J.head);
+      mesh(new THREE.SphereGeometry(0.125, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2), M.armor, 0, 0.25, 0, J.head);
+      mesh(box(0.2, 0.025, 0.02), M.dark, 0, 0.15, 0.125, J.head);                  // visor slit
+      mesh(box(0.025, 0.14, 0.24), M.trim, 0, 0.3, -0.01, J.head);                   // crest
+    } else if (helm === 'hood') {
+      mesh(new THREE.SphereGeometry(0.13, 10, 8), M.cloth, 0, 0.13, -0.01, J.head);
+      mesh(new THREE.ConeGeometry(0.13, 0.2, 10), M.cloth, 0, 0.27, -0.04, J.head).rotation.x = -0.35;
+      mesh(box(0.17, 0.12, 0.05), M.dark, 0, 0.11, 0.1, J.head);
+    } else if (helm === 'warden') {
+      mesh(cyl(0.14, 0.15, 0.3, 6), M.armor, 0, 0.14, 0, J.head);
+      mesh(new THREE.ConeGeometry(0.16, 0.18, 6), M.armor, 0, 0.38, 0, J.head);
+      for (const s of [-1, 1]) {   // antler-like crown horns
+        const h = mesh(new THREE.ConeGeometry(0.03, 0.34, 5), M.trim, 0.12 * s, 0.4, 0, J.head);
+        h.rotation.z = -0.6 * s;
+      }
+      mesh(box(0.22, 0.03, 0.02), M.dark, 0, 0.16, 0.145, J.head);
     }
-    mesh(box(0.22, 0.03, 0.02), M.dark, 0, 0.16, 0.145, J.head);
-  }
-  if (eyes) {
-    const em = new THREE.MeshBasicMaterial({ color: eyes });
-    for (const s of [-1, 1]) mesh(new THREE.SphereGeometry(0.018, 6, 4), em, 0.045 * s, 0.155, 0.13, J.head).castShadow = false;
-  }
-  // arms
-  for (const side of ['r', 'l']) {
-    const sx = side === 'r' ? -1 : 1;
-    const sh = J[side + 'Sh'] = joint(side + 'Sh', J.chest, 0.27 * bulk * sx, 0.27, 0);
-    mesh(new THREE.SphereGeometry(0.1 * bulk, 8, 6), M.armor, 0.02 * sx, 0.02, 0, sh).scale.set(1.15, 0.8, 1.1);  // pauldron
-    mesh(cyl(0.055 * bulk, 0.05 * bulk, 0.3), M.under, 0, -0.15, 0, sh);
-    const el = J[side + 'El'] = joint(side + 'El', sh, 0, -0.3, 0);
-    mesh(cyl(0.055 * bulk, 0.045 * bulk, 0.27), M.armor, 0, -0.13, 0, el);
-    const hand = J[side + 'Hand'] = joint(side + 'Hand', el, 0, -0.28, 0);
-    mesh(box(0.08, 0.09, 0.08), M.dark, 0, -0.02, 0, hand);
-  }
-  // legs
-  for (const side of ['r', 'l']) {
-    const sx = side === 'r' ? -1 : 1;
-    const hp = J[side + 'Hip'] = joint(side + 'Hip', J.hips, 0.11 * bulk * sx, -0.05, 0);
-    mesh(cyl(0.075 * bulk, 0.06 * bulk, 0.44), M.under, 0, -0.22, 0, hp);
-    const kn = J[side + 'Knee'] = joint(side + 'Knee', hp, 0, -0.44, 0);
-    mesh(cyl(0.065 * bulk, 0.05 * bulk, 0.42), M.armor, 0, -0.21, 0, kn);
-    mesh(box(0.1 * bulk, 0.07, 0.22), M.dark, 0, -0.42, 0.04, kn);
+    if (eyes) {
+      const em = new THREE.MeshBasicMaterial({ color: eyes });
+      for (const s of [-1, 1]) mesh(new THREE.SphereGeometry(0.018, 6, 4), em, 0.045 * s, 0.155, 0.13, J.head).castShadow = false;
+    }
+    // arms
+    for (const side of ['r', 'l']) {
+      const sx = side === 'r' ? -1 : 1;
+      const sh = J[side + 'Sh'] = joint(side + 'Sh', J.chest, 0.27 * bulk * sx, 0.27, 0);
+      mesh(new THREE.SphereGeometry(0.1 * bulk, 8, 6), M.armor, 0.02 * sx, 0.02, 0, sh).scale.set(1.15, 0.8, 1.1);  // pauldron
+      mesh(cyl(0.055 * bulk, 0.05 * bulk, 0.3), M.under, 0, -0.15, 0, sh);
+      const el = J[side + 'El'] = joint(side + 'El', sh, 0, -0.3, 0);
+      mesh(cyl(0.055 * bulk, 0.045 * bulk, 0.27), M.armor, 0, -0.13, 0, el);
+      const hand = J[side + 'Hand'] = joint(side + 'Hand', el, 0, -0.28, 0);
+      mesh(box(0.08, 0.09, 0.08), M.dark, 0, -0.02, 0, hand);
+    }
+    // legs
+    for (const side of ['r', 'l']) {
+      const sx = side === 'r' ? -1 : 1;
+      const hp = J[side + 'Hip'] = joint(side + 'Hip', J.hips, 0.11 * bulk * sx, -0.05, 0);
+      mesh(cyl(0.075 * bulk, 0.06 * bulk, 0.44), M.under, 0, -0.22, 0, hp);
+      const kn = J[side + 'Knee'] = joint(side + 'Knee', hp, 0, -0.44, 0);
+      mesh(cyl(0.065 * bulk, 0.05 * bulk, 0.42), M.armor, 0, -0.21, 0, kn);
+      mesh(box(0.1 * bulk, 0.07, 0.22), M.dark, 0, -0.42, 0.04, kn);
+    }
   }
   if (cape) {
     J.cape = joint('cape', J.chest, 0, 0.3, -0.14);
@@ -139,6 +144,49 @@ export function buildHumanoid(o = {}) {
   // base rotation snapshot of every joint so poses are offsets from neutral
   for (const k in J) J[k].userData.base = J[k].rotation.clone();
   return { root, body, J, weapon: w, scale, height: 1.85 * scale };
+}
+
+// The Blender-built bodies: the same joints as the stand-ins, dressed in modelled armour or bare bone.
+function buildArmoured(body, J, look, bulk, cols) {
+  const undead = look === 'undead' || look === 'pilgrim';
+  const M = charMaterials({ ...cols, rusty: undead });
+  const rnd = Math.random, B = { sx: bulk, sz: bulk };
+  J.hips = joint('hips', body, 0, 0.95, 0);
+  addPart(J.hips, 'p_tasset', M, B);
+  if (undead) addPart(J.hips, 'p_tabard', M, B);
+  J.spine = joint('spine', J.hips, 0, 0.08, 0);
+  addPart(J.spine, 'p_waist', M, B);
+  J.chest = joint('chest', J.spine, 0, 0.22, 0);
+  addPart(J.chest, look === 'undead' ? 'p_cuirass_broken' : look === 'pilgrim' ? 'p_waist' : 'p_cuirass', M, look === 'pilgrim' ? { ...B, y: 0.08, sy: 1.1 } : B);
+  if (look === 'pilgrim') addPart(J.chest, 'p_tabard', M, { ...B, y: 0.3 });
+  J.neck = joint('neck', J.chest, 0, 0.33, 0);
+  J.head = joint('head', J.neck, 0, 0.05, 0);
+  if (look === 'knight') addPart(J.head, 'p_helm', M);
+  else if (look === 'warden') addPart(J.head, 'p_helm_warden', M);
+  else {
+    addPart(J.head, 'p_skull', M);
+    addPart(J.head, look === 'pilgrim' ? 'p_hood' : 'p_helm_open', M, look === 'pilgrim' ? { sx: 1.05, sz: 1.05 } : {});
+    const em = new THREE.MeshBasicMaterial({ color: 0xff7a2a });   // embers burning in the sockets
+    for (const s of [-1, 1]) { const e = new THREE.Mesh(new THREE.SphereGeometry(0.012, 6, 4), em); e.position.set(0.036 * s, 0.15, 0.08); J.head.add(e); }
+  }
+  for (const side of ['r', 'l']) {
+    const sx = side === 'r' ? -1 : 1;
+    const bony = look === 'pilgrim' || (look === 'undead' && rnd() < 0.4);
+    const sh = J[side + 'Sh'] = joint(side + 'Sh', J.chest, 0.27 * bulk * sx, 0.27, 0);
+    if (look !== 'pilgrim') addPart(sh, 'p_pauldron', M, { x: 0.02 * sx, y: 0.02, sx: bulk * 1.05, sz: bulk });
+    addPart(sh, bony ? 'p_bonearm' : 'p_upperarm', M, { sx: bulk, sz: bulk, sy: bony ? 1.15 : 1 });
+    const el = J[side + 'El'] = joint(side + 'El', sh, 0, -0.3, 0);
+    addPart(el, bony ? 'p_bonearm' : 'p_vambrace', M, { sx: bulk, sz: bulk });
+    const hand = J[side + 'Hand'] = joint(side + 'Hand', el, 0, -0.28, 0);
+    addPart(hand, bony ? 'p_bonehand' : 'p_gauntlet', M);
+  }
+  for (const side of ['r', 'l']) {
+    const sx = side === 'r' ? -1 : 1;
+    const hp = J[side + 'Hip'] = joint(side + 'Hip', J.hips, 0.11 * bulk * sx, -0.05, 0);
+    addPart(hp, 'p_cuisse', M, { sx: bulk, sz: bulk });
+    const kn = J[side + 'Knee'] = joint(side + 'Knee', hp, 0, -0.44, 0);
+    addPart(kn, look === 'pilgrim' ? 'p_boneleg' : 'p_greave', M, { sx: bulk, sz: bulk });
+  }
 }
 
 // ---------- Hound (quadruped) ----------
