@@ -125,7 +125,10 @@ export class Player {
     this.applySpin();
     this.updateCape(dt);
     this.trail._base = this.rig.weapon.userData.base.getWorldPosition(this.trail._base || new THREE.Vector3());
-    this.trail._tip = this.rig.weapon.userData.tip.getWorldPosition(this.trail._tip || new THREE.Vector3());
+    // which way the blade is travelling (for hit reactions that follow the cut)
+    const tip = this.rig.weapon.userData.tip.getWorldPosition(this._tipNow || (this._tipNow = new THREE.Vector3()));
+    (this._sweep ||= new THREE.Vector3()).subVectors(tip, this.trail._tip || tip).setY(0);
+    this.trail._tip = (this.trail._tip || new THREE.Vector3()).copy(tip);
   }
 
   // flips and spins rotate the whole body around the hips, not the feet
@@ -372,7 +375,7 @@ export class Player {
       const dir = new THREE.Vector3(e.pos.x - this.pos.x, 0, e.pos.z - this.pos.z).normalize();
       const back = !facingAttacker(e, this.pos);
       const mul = back ? 1.35 : 1;
-      const hit = { from: this, dmg: a.dmg * mul, post: a.post * mul, dir, weight: a.weight, heavy: !!a.heavy || a.name === 'crescent' || a.name === 'flipSlam', juggle: a.juggle, stab: a.clip === 'thrust', spin: !!a.spinY || a.arc >= 230 };
+      const hit = { from: this, dmg: a.dmg * mul, post: a.post * mul, dir, weight: a.weight, heavy: !!a.heavy || a.name === 'crescent' || a.name === 'flipSlam', juggle: a.juggle, stab: a.clip === 'thrust', spin: !!a.spinY || a.arc >= 230, sweep: this._sweep && this._sweep.lengthSq() > 1e-4 ? this._sweep.clone().normalize() : null };
       if (a.launch) hit.launch = a.launch;
       const res = e.receive(hit);
       const hp = e.hitPoint();

@@ -37,6 +37,10 @@ export const P = {
   tuck: { chest: [0.9, 0, 0], spine: [0.5, 0, 0], head: [0.5, 0, 0], rSh: [-1.2, 0, 0.3], rEl: [-1.6, 0, 0], rHand: [1.0, 0, 0], lSh: [-1.2, 0, -0.3], lEl: [-1.6, 0, 0],
     rHip: [-1.7, 0, 0], rKnee: [2.0, 0, 0], lHip: [-1.7, 0, 0], lKnee: [2.0, 0, 0], lift: [0, -0.35, 0] },
 
+  hurtA: { hips: [0, 0.15, 0.08], chest: [-0.15, 0.5, 0.3], spine: [0, 0.15, 0.12], head: [-0.2, 0.45, 0.25], rSh: [-0.7, 0, -1.0], rEl: [-0.5, 0, 0], lSh: [0.1, 0, 0.5], lEl: [-0.5, 0, 0], lHip: [-0.25, 0, 0], lKnee: [0.35, 0, 0], lift: [0, -0.05, 0] },
+  hurtB: { hips: [0, -0.15, -0.08], chest: [-0.15, -0.5, -0.3], spine: [0, -0.15, -0.12], head: [-0.2, -0.45, -0.25], lSh: [-0.7, 0, 1.0], lEl: [-0.5, 0, 0], rSh: [0.1, 0, -0.5], rEl: [-0.6, 0, 0], rHip: [-0.25, 0, 0], rKnee: [0.35, 0, 0], lift: [0, -0.05, 0] },
+  hurtGut: { hips: [0.2, 0, 0], chest: [0.55, 0, 0], spine: [0.3, 0, 0], head: [0.25, 0, 0], rSh: [-0.5, 0, -0.3], rEl: [-0.4, 0, 0], lSh: [-1.0, 0, 0.35], lEl: [-1.5, 0, 0], rHip: [-0.35, 0, 0], rKnee: [0.6, 0, 0], lHip: [-0.2, 0, 0], lKnee: [0.45, 0, 0], lift: [0, -0.14, -0.12] },
+  hurtHeavy: { chest: [-0.6, 0.15, 0], spine: [-0.25, 0, 0], head: [-0.6, 0.1, 0], rSh: [-1.3, 0, -0.9], rEl: [-0.3, 0, 0], lSh: [-1.1, 0, 0.9], lEl: [-0.3, 0, 0], rHip: [-0.5, 0, 0], rKnee: [0.6, 0, 0], lift: [0, -0.06, -0.3] },
   hurt: { chest: [-0.35, 0.25, 0.1], spine: [-0.15, 0, 0], head: [-0.4, 0.2, 0], rSh: [-0.2, 0, -0.4], rEl: [-0.6, 0, 0], rHand: [1.0, 0, 0], lSh: [0.1, 0, 0.3], lEl: [-0.4, 0, 0] },
   stagger: { chest: [0.7, 0, 0.15], spine: [0.35, 0, 0], head: [0.3, 0, 0], rSh: [0.25, 0, -0.2], rEl: [-0.2, 0, 0], rHand: [0.5, 0, 0], lSh: [0.1, 0, 0.2], lEl: [-0.3, 0, 0],
     rHip: [-0.4, 0, 0], rKnee: [0.7, 0, 0], lHip: [0.1, 0, 0], lKnee: [0.4, 0, 0], lift: [0, -0.12, 0] },
@@ -80,6 +84,11 @@ export const CLIPS = {
   blockHit: c(0.3, [[0, P.parryFlick], [0.3, P.block]]),
   roll: c(0.55, [[0, P.tuck], [0.55, P.tuck]], { full: true }),
   hurt: c(0.4, [[0, P.hurt], [0.4, R]]),
+  // reactions that follow the blow: spun by a side cut, doubled over by a stab, rocked back by a heavy hit
+  hurtA: c(0.5, [[0, P.hurtA], [0.12, P.hurtA], [0.5, R]]),
+  hurtB: c(0.5, [[0, P.hurtB], [0.12, P.hurtB], [0.5, R]]),
+  hurtGut: c(0.6, [[0, P.hurtGut], [0.25, P.hurtGut], [0.6, R]]),
+  hurtHeavy: c(0.65, [[0, P.hurtHeavy], [0.2, P.hurtHeavy], [0.65, R]]),
   stagger: c(1.0, [[0, P.hurt], [0.15, P.stagger], [1.0, P.stagger]], { full: true }),
   kneelBroken: c(2.2, [[0, P.stagger], [0.25, P.kneel], [2.2, P.kneel]], { full: true, hold: true }),
   death: c(1.4, [[0, P.hurt], [0.35, P.kneel], [0.8, P.kneel], [1.3, P.fallen], [1.4, P.fallen]], { full: true, hold: true }),

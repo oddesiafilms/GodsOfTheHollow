@@ -232,10 +232,22 @@ export class Enemy {
     // light enemies are interrupted by hits unless they're already mid-swing
     const mid = this.state === 'attack' && this.anim.t >= this.cur.active[0];
     if (mid && !hit.heavy && !hit.knock) return;
-    this.setState('hurt', this.hurtClip || 'hurt', { blend: 0.03 });
+    this.setState('hurt', this.reaction(hit), { blend: 0.03 });
     const k = hit.knock || (hit.heavy ? 3.5 : 1.6);
     this.vel.set(hit.dir.x * k, 0, hit.dir.z * k);
     this.game.tokens.release(this);
+  }
+  // pick the flinch that matches the blow (humanoids only; others use their one hurt clip)
+  reaction(hit) {
+    const C = this.clips;
+    if (!C.hurtA || this.hurtClip !== undefined && this.hurtClip !== 'hurt') return this.hurtClip || 'hurt';
+    if (hit.stab) return 'hurtGut';
+    if (hit.heavy) return 'hurtHeavy';
+    if (hit.sweep) {
+      const side = hit.sweep.x * -Math.cos(this.yaw) + hit.sweep.z * Math.sin(this.yaw);   // + = the cut pushes toward its right
+      if (Math.abs(side) > 0.35) return side > 0 ? 'hurtA' : 'hurtB';
+    }
+    return 'hurt';
   }
   onParried(perfect, hit) {
     this.post += (this.cur?.post || 20) * (perfect ? 2.0 : 1.1) * this.game.diff.enemyPosture;
