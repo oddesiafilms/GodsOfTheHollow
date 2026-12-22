@@ -72,7 +72,7 @@ export function dressRig(rig, key, { height = 1.85, yaw = 0 } = {}) {
       L.B.updateMatrixWorld(true);
     }
     // the sword sits in the real hand
-    if (rig.weapon && grip) {
+    if (rig.weapon && grip && !rig.weaponDropped) {
       const p = grip.getWorldPosition(v);
       rig.weapon.position.copy(rig.weapon.parent.worldToLocal(p));
     }

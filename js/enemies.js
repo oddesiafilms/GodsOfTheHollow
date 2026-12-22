@@ -31,7 +31,7 @@ export class Enemy {
     const s = this.spawn;
     this.pos = new THREE.Vector3(s.x, 0, s.z); this.yaw = s.yaw ?? 0; this.vel = new THREE.Vector3(); this.y = 0; this.vy = 0;
     this.hp = this.maxHp; this.post = 0; this.lastHit = -9; this.alive = true; this.hittable = true; this.solid = true;
-    this.wounds?.clear(); this.lastBlow = null; this.deathAnim = null; this.poured = false; this.crumbled = false;
+    this.wounds?.clear(); this.lastBlow = null; this.deathAnim = null; this.poured = false; this.crumbled = false; this.restoreWeapon?.();
     this.state = 'idle'; this.t = 0; this.cur = null; this.cool = 0; this.phase = Math.random() * 6; this.circleDir = Math.random() < 0.5 ? 1 : -1;
     this.root.visible = true; this.root.scale.setScalar(1); this.root.position.copy(this.pos);
     this.aggro = false; this.deathT = 0; this.anim.stop(0);
@@ -302,11 +302,31 @@ export class Enemy {
       clip = h.heavy || h.stab ? (r < 0.75 ? 'deathBack' : 'deathFwd') : h.spin ? 'deathSide' : r < 0.4 ? 'deathFwd' : r < 0.7 ? 'deathSide' : 'deathBack';
       if (clip === 'deathBack' && h.dir) this.yaw = Math.atan2(-h.dir.x, -h.dir.z);   // face the blow, fall away from it
     }
-    this.deathAnim = clip; this.poured = false;
+    this.deathAnim = clip; this.poured = false; this.wDrop = null;
     this.anim.play(C[clip], { blend: 0.05 });
     this.game.tokens.release(this); this.game.onEnemyDeath(this);
   }
+  // the dead let go: the blade slips from the hand, falls and settles flat on the stones
+  dropWeapon(dt) {
+    const w = this.rig.weapon; if (!w || this.isBoss || this.rig.isCreature) return;
+    if (!this.wDrop) {
+      if (this.t < 0.35) return;
+      this.wParent = w.parent; this.rig.weaponDropped = true; this.game.scene.attach(w);
+      const q0 = w.quaternion.clone(), q1 = new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI / 2, Math.random() * 6.28, 0, 'YXZ'));
+      this.wDrop = { t: 0, y0: w.position.y, q0, q1, vx: (Math.random() - 0.5) * 1.2, vz: (Math.random() - 0.5) * 1.2, landed: false };
+    }
+    const d = this.wDrop; if (d.landed) return;
+    d.t += dt; const u = Math.min(1, d.t / 0.45);
+    w.position.y = Math.max(0.04, d.y0 * (1 - u * u)); w.position.x += d.vx * dt; w.position.z += d.vz * dt;
+    w.quaternion.slerpQuaternions(d.q0, d.q1, u);
+    if (u >= 1) { d.landed = true; sfx.enemyStep?.('man', Math.max(0, 1 - this.distP() / 16)); this.game.fx.ashBurst(w.position.clone(), 6, undefined, 1); }
+  }
+  restoreWeapon() {
+    const w = this.rig.weapon; if (!w || !this.wDrop) return;
+    (this.wParent || this.rig.J.rHand).attach(w); this.wDrop = null; this.rig.weaponDropped = false; w.visible = true;
+  }
   stDead(dt) {
+    this.dropWeapon(dt);
     this.anim.update(dt, P.ready); this.brake(dt, 6);
     this.pos.addScaledVector(this.vel, dt); this.root.position.copy(this.pos); this.root.rotation.y = this.yaw;
     if (this.wounds) {
@@ -324,7 +344,7 @@ export class Enemy {
         const u = Math.min(1, (this.t - keep) / 2.6); this.wounds.dissolve(0.02 + u);
         if (Math.random() < 0.35) { const p = this.pos.clone().add(new THREE.Vector3((Math.random() - 0.5) * 1.2, 0.1 + Math.random() * 0.2, (Math.random() - 0.5) * 1.2)); G.fx.ashBurst(p, 2, new THREE.Color(0.22, 0.2, 0.19), 0.6); if (Math.random() < 0.2) G.fx.emberRise(p, 1); }
         if (!this.crumbled) { this.crumbled = true; sfx.crumble(); }
-        if (u >= 1) { this.root.visible = false; this.state = 'gone'; }
+        if (u >= 1) { this.root.visible = false; this.state = 'gone'; if (this.wDrop && this.rig.weapon) this.rig.weapon.visible = false; }
       }
       return;
     }

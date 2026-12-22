@@ -50,7 +50,7 @@ export function enableWounds(model, bones) {
             }
             diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(.11, .008, .005), vec3(.025, .001, .001), core), w * .93);
           }`)
-        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3(1., .32, .06) * disEdge * 2.4 + vec3(1., .82, .62) * uFlash * .55 * diffuseColor.rgb * 3.;')
+        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3(1., .32, .06) * disEdge * 2.4 + vec3(1., .82, .62) * uFlash * .9 * diffuseColor.rgb;')
         .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, .22, woundAmt);')
         .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = mix(metalnessFactor, 0., woundAmt);');
     };
