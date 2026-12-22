@@ -427,7 +427,7 @@ export class Hound extends Enemy {
     switch (this.state) {
       case 'idle':
         this.brake(dt); this.anim.update(dt, this.real ? houndFeed(this.phase, this.time + this.spawn.x) : this.locoBase(dt, 0));
-        if (d < (this.game.mini?.alive ? 7 : 17) || this.aggro) { this.aggro = true; this.setState('howl', 'howl', { blend: 0.1 }); }
+        if (d < (this.game.mini?.alive ? 7 : 17) || this.aggro) { this.aggro = true; this.setState('howl', 'howl', { blend: 0.1 }); sfx.howl(Math.max(0.25, 1 - d / 30)); }
         break;
       case 'howl': this.brake(dt); this.face(dt, 4); this.anim.update(dt, this.locoBase(dt, 0)); if (this.t > 1.1) { this.setState('chase'); this.anim.stop(0.2); this.cool = Math.random(); } break;
       case 'chase': {

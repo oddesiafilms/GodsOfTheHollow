@@ -146,6 +146,19 @@ export const sfx = {
     if (!footfall(false, 0.32 * near)) noise(0.07, { type: 'lowpass', f0: 500, f1: 100, gain: 0.1 * near });
     if (kind === 'man' && Math.random() < 0.5) noise(0.05, { type: 'bandpass', f0: 3800, f1: 2600, q: 3, gain: 0.04 * near, when: 0.02 });   // a rattle of mail
   },
+  // an ash hound's howl: a voice that rises, wavers and falls, with breath under it
+  howl(near = 1) {
+    if (!ctx || near <= 0.02) return;
+    const t = ctx.currentTime, f0 = 330 + Math.random() * 60, dur = 1.6 + Math.random() * 0.4;
+    const o = ctx.createOscillator(); o.type = 'sawtooth';
+    o.frequency.setValueAtTime(f0 * 0.7, t); o.frequency.exponentialRampToValueAtTime(f0 * 1.25, t + 0.35); o.frequency.setValueAtTime(f0 * 1.25, t + dur * 0.6); o.frequency.exponentialRampToValueAtTime(f0 * 0.75, t + dur);
+    const vib = ctx.createOscillator(); vib.frequency.value = 5.5; const vg = ctx.createGain(); vg.gain.value = f0 * 0.025; vib.connect(vg); vg.connect(o.frequency);
+    const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = f0 * 2.2; bp.Q.value = 2.2;
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1800;
+    const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.16 * near, t + 0.25); g.gain.setValueAtTime(0.16 * near, t + dur * 0.7); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(bp); bp.connect(lp); lp.connect(g); g.connect(master); o.start(t); vib.start(t); o.stop(t + dur + 0.05); vib.stop(t + dur + 0.05);
+    noise(dur * 0.8, { type: 'bandpass', f0: 1400, f1: 900, q: 1.2, gain: 0.05 * near, attack: 0.2 });
+  },
   felled(great) { sample(great ? 'great_felled' : 'felled', { gain: 0.8, vary: 0 }); },
   unsheath() { sample('unsheath', { gain: 0.6 }); },
   thud() { noise(0.28, { type: 'lowpass', f0: 380, f1: 55, gain: 0.55, attack: 0.004 }); },
