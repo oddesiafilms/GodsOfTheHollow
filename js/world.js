@@ -152,6 +152,9 @@ function groundTexture() {   // soft rock and soil grain, tinted by the terrain'
 const NOISE_GLSL = `float h(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
   float n(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x), mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x), f.y); }`;
 
+// the sculpted iron brazier (Tripo) when it loaded, else the Blender kit piece
+function placeBrazier(scene, items) { return SCAN.brazier ? placeScan(scene, 'brazier', items) : placeKit(scene, 'brazier', items); }
+
 export class World {
   constructor(scene, quality) {
     this.scene = scene; this.obstacles = []; this.flames = []; this.time = 0; this.bossLocked = false;
@@ -459,7 +462,7 @@ export class World {
     placeKit(this.scene, 'wall_lo', this._wlo, { shadow: false }); placeKit(this.scene, 'tower_lo', this._tlo, { shadow: false });
     this.braziers = [];
     for (const [x, z] of [[-10, -108], [10, -108], [-12, -132], [12, -132]]) {
-      placeKit(this.scene, 'brazier', [{ x, y: 0, z, ry: x }]);
+      placeBrazier(this.scene, [{ x, y: 0, z, ry: x }]);
       this.braziers.push(this.makeFlame(x, 1.5, z, 0.8, false));
       this.obstacles.push({ x, z, r: 0.7 });
     }
@@ -777,7 +780,7 @@ export class World {
   buildShrines() {
     this.shrineObjs = [];
     for (const s of LAYOUT.shrines) {
-      placeKit(this.scene, 'brazier', [{ x: s.x, y: s.id === 'start' ? Math.max(0, heightAt(s.x, s.z)) - 0.05 : 0, z: s.z, ry: 0.3 }]);
+      placeBrazier(this.scene, [{ x: s.x, y: s.id === 'start' ? Math.max(0, heightAt(s.x, s.z)) - 0.05 : 0, z: s.z, ry: 0.3 }]);
       const flame = this.makeFlame(s.x, (s.id === 'start' ? Math.max(0, heightAt(s.x, s.z)) : 0) + 1.5, s.z, 0.7, s.id === 'start');
       this.obstacles.push({ x: s.x, z: s.z, r: 0.8 });
       this.shrineObjs.push({ ...s, flame, lit: s.id === 'start' });
