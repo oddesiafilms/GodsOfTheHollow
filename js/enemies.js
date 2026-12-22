@@ -656,7 +656,29 @@ export class Warden extends Enemy {
       c3: { clip: 'light1', wind: 0.4, speed: 0.85, active: [0.15, 0.26], dmg: 40, post: 28, range: 4.3, arc: 130, lunge: 1.6, track: 2.2, weight: 2, next: 'c4' },
       c4: { clip: 'light4', wind: 0.32, speed: 0.75, active: [0.26, 0.4], dmg: 48, post: 36, range: 5.8, arc: 30, lunge: 4.2, track: 2.4, weight: 2.3, final: true },
     };
-    this.init(buildHumanoid({ scale: 1.75, bulk: 1.25, armor: 0x47413c, cloth: 0x2a1c17, under: 0x1c1512, trim: 0x8a6a34, helm: 'warden', weapon: 'greatsword', eyes: 0xff8a3a, capeColor: 0x3a1410 }), CLIPS);
+    const rig = buildHumanoid({ scale: 1.75, bulk: 1.25, armor: 0x47413c, cloth: 0x2a1c17, under: 0x1c1512, trim: 0x8a6a34, helm: 'warden', weapon: 'greatsword', eyes: 0xff8a3a, capeColor: 0x3a1410 });
+    // the scanned undead sergeant, grown to the Warden's size, its rusted plate blackened by the fires he has stood in
+    if (dressRig(rig, SKINS.undead_sergeant ? 'undead_sergeant' : 'undead_footman', { height: 1.8 * 1.75, yaw: -Math.PI / 2 })) {
+      rig.skin.model.traverse(o => {
+        if (!o.isMesh || !o.material) return;
+        const m = o.material = o.material.clone();
+        m.color.multiply(new THREE.Color(0.5, 0.46, 0.44));
+        if (m.roughness !== undefined) m.roughness = Math.max(0.35, m.roughness * 0.8);
+        if (m.metalness !== undefined) m.metalness = Math.min(1, m.metalness + 0.15);
+      });
+      // two embers burn in the helm (placed in the rest pose, then carried by the head bone)
+      const head = rig.skin.bones.Head;
+      if (head) {
+        rig.root.updateMatrixWorld(true);
+        const hp = head.getWorldPosition(new THREE.Vector3()), ws = head.getWorldScale(new THREE.Vector3()).x;
+        for (const sx of [-1, 1]) {
+          const eye = new THREE.Mesh(new THREE.SphereGeometry(0.02, 8, 6), new THREE.MeshBasicMaterial({ color: new THREE.Color(3.2, 1.1, 0.25), toneMapped: false }));
+          const at = hp.clone().add(new THREE.Vector3(sx * 0.03, 0.07, 0.152).multiplyScalar(1.75));
+          head.add(eye); eye.position.copy(head.worldToLocal(at)); eye.scale.setScalar(1.75 / ws);
+        }
+      }
+    }
+    this.init(rig, CLIPS);
     this.stance = P.ready; this.reachBonus = 1.25;
   }
   reset() { super.reset(); this.phase2 = false; this.speedMul = 1; this.baseGlow = new THREE.Color(0, 0, 0); this.state = 'dormant'; this.sinceRest = 0; this.chain = 0; this.dormantPose(); }
