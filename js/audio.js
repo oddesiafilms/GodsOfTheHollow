@@ -16,6 +16,24 @@ export function initAudio() {
   const d = noiseBuf.getChannelData(0);
   for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
   startAmbience();
+  loadSamples();
+}
+
+// Recorded sounds (ElevenLabs). Each falls back to the synthesized version until it has loaded.
+const SAMPLE_FILES = { clash: 'assets/sfx/clash.mp3' };
+const SAMPLES = {};
+function loadSamples() {
+  for (const [k, url] of Object.entries(SAMPLE_FILES))
+    fetch(url).then(r => r.ok ? r.arrayBuffer() : Promise.reject()).then(b => ctx.decodeAudioData(b)).then(buf => { SAMPLES[k] = buf; }).catch(() => {});
+}
+// play a recording with a little pitch and level variety so repeats never sound identical
+function sample(name, { gain = 1, rate = 1, vary = 0.08, when = 0 } = {}) {
+  if (!ctx || !SAMPLES[name]) return false;
+  const src = ctx.createBufferSource(); src.buffer = SAMPLES[name];
+  src.playbackRate.value = rate * (1 + (Math.random() * 2 - 1) * vary);
+  const g = ctx.createGain(); g.gain.value = gain * (0.85 + Math.random() * 0.3);
+  src.connect(g); g.connect(master); src.start(ctx.currentTime + when);
+  return true;
 }
 
 export function setSound(on) { enabled = on; if (master) master.gain.value = on ? 0.8 : 0; }
@@ -57,10 +75,12 @@ export const sfx = {
     noise(0.25, { type: 'highpass', f0: 3000, f1: 2000, gain: 0.08, when: 0.02 });
   },
   block() {
+    if (sample('clash', { gain: 0.6, rate: 0.85 })) return;
     tone(420, 0.25, { type: 'triangle', gain: 0.18 }); tone(630, 0.2, { type: 'square', gain: 0.05 });
     noise(0.1, { f0: 3000, f1: 1500, q: 2, gain: 0.3 });
   },
   parry(perfect) {     // bright ringing clang
+    if (sample('clash', { gain: perfect ? 1 : 0.8, rate: perfect ? 1.1 : 1 })) { if (perfect) tone(1960, 0.9, { gain: 0.05 }); tone(140, 0.2, { gain: 0.3, slide: 0.6 }); return; }
     const base = perfect ? 980 : 760;
     [1, 2.76, 5.4, 8.9].forEach((m, i) => tone(base * m, perfect ? 1.1 : 0.6, { type: 'sine', gain: 0.22 / (i + 1) }));
     noise(0.08, { f0: 6000, f1: 3000, q: 1, gain: 0.5 });
