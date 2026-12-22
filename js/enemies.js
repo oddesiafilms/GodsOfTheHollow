@@ -859,6 +859,23 @@ export function spawnCorpses(game, list) {
     rig.skin.model.traverse(o => { if (o.isSkinnedMesh) { o.skeleton.update(); o.computeBoundingBox(); low = Math.min(low, o.boundingBox.clone().applyMatrix4(o.matrixWorld).min.y); } });
     if (isFinite(low)) { rig.root.position.y -= low + 0.03; rig.root.updateMatrixWorld(true); }
     if (rig.weapon) { rig.weapon.visible = r() < 0.4; }
+    // they never move again: freeze each skinned body into plain geometry so it costs no skinning per frame
+    const frozen = [];
+    rig.skin.model.traverse(o => {
+      if (!o.isSkinnedMesh) return;
+      const g = o.geometry.clone(), pos = g.attributes.position, nor = g.attributes.normal, src = o.geometry.attributes.position, sn = o.geometry.attributes.normal;
+      const v = new THREE.Vector3(), w = new THREE.Vector3();
+      for (let i = 0; i < pos.count; i++) {
+        v.fromBufferAttribute(src, i);
+        if (sn) { w.fromBufferAttribute(sn, i).multiplyScalar(0.01).add(v); o.applyBoneTransform(i, w); }
+        o.applyBoneTransform(i, v); pos.setXYZ(i, v.x, v.y, v.z);
+        if (sn) { w.sub(v); const L = w.length(); if (L > 1e-8) { w.divideScalar(L); nor.setXYZ(i, w.x, w.y, w.z); } }
+      }
+      g.deleteAttribute('skinIndex'); g.deleteAttribute('skinWeight'); g.computeBoundingSphere();
+      const m = new THREE.Mesh(g, o.material); o.matrixWorld.decompose(m.position, m.quaternion, m.scale);
+      m.castShadow = false; m.receiveShadow = true; frozen.push([o, m]);
+    });
+    for (const [o, m] of frozen) { game.scene.add(m); o.visible = false; }
     game.blood.oldStain(c.x + (r() - 0.5) * 0.4, c.z + (r() - 0.5) * 0.4, 1.4 + r() * 0.8);
   }
 }
