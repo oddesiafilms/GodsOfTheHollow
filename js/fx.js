@@ -50,23 +50,35 @@ class Pool {
 }
 
 class Trail {
-  constructor(scene, color = 0xfff0d0, n = 16) {
-    this.n = n; this.pts = [];
+  // A sword arc: the recent blade positions, smoothed into a curve, drawn as a streak that is brightest along the
+  // edge the tip traced and fades quickly toward the hilt and along its tail (not a flat sheet).
+  constructor(scene, color = 0xfff0d0, n = 12, sub = 4) {
+    this.n = n; this.sub = sub; this.pts = [];
+    const m = (n - 1) * sub + 1; this.m = m;
     const g = new THREE.BufferGeometry();
-    this.posArr = new Float32Array(n * 2 * 3); this.aArr = new Float32Array(n * 2);
+    this.posArr = new Float32Array(m * 2 * 3); this.uvArr = new Float32Array(m * 2 * 2);
     g.setAttribute('position', new THREE.BufferAttribute(this.posArr, 3));
-    g.setAttribute('a', new THREE.BufferAttribute(this.aArr, 1));
+    g.setAttribute('uv2', new THREE.BufferAttribute(this.uvArr, 2));
     const idx = [];
-    for (let i = 0; i < n - 1; i++) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+    for (let i = 0; i < m - 1; i++) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
     g.setIndex(idx);
     this.mat = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
       uniforms: { color: { value: new THREE.Color(color) }, strength: { value: 1 } },
-      vertexShader: 'attribute float a; varying float vA; void main(){ vA = a; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }',
-      fragmentShader: 'uniform vec3 color; uniform float strength; varying float vA; void main(){ gl_FragColor = vec4(color, vA*vA*.55*strength); }',
+      vertexShader: 'attribute vec2 uv2; varying vec2 vU; void main(){ vU = uv2; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }',
+      fragmentShader: `uniform vec3 color; uniform float strength; varying vec2 vU;
+        void main(){
+          float age = clamp(vU.x, 0., 1.), v = clamp(vU.y, 0., 1.);                     // age 0 = now .. 1 = oldest; v 0 = hilt .. 1 = tip
+          float tail = pow(max(1. - age, 0.), 2.2);
+          float body = pow(v, 4.) * .45;                   // faint smear over the outer blade
+          float edge = smoothstep(.8, .985, v) * (1. - smoothstep(.985, 1., v) * .6);   // the bright line the tip drew
+          float a = clamp((body + edge * 1.1) * tail * strength, 0., 2.);
+          gl_FragColor = vec4(mix(color * .9, vec3(1.), edge * (1. - age) * .5), a);
+        }`,
     });
     this.mesh = new THREE.Mesh(g, this.mat); this.mesh.frustumCulled = false; scene.add(this.mesh);
     this.active = false; this.fade = 0;
+    this._cb = Array.from({ length: n }, () => new THREE.Vector3()); this._ct = Array.from({ length: n }, () => new THREE.Vector3());
   }
   push(base, tip) {
     this.pts.unshift([base.clone(), tip.clone()]);
@@ -75,18 +87,31 @@ class Trail {
   update(dt, base, tip) {
     if (this.active && this.fade <= 0) this.pts.length = 0;   // new swing: don't bridge from the last one
     if (this.active && base) { this.push(base, tip); this.fade = 1; }
-    else { this.fade -= dt * 7; if (this.pts.length) this.pts.pop(); }
-    const P = this.posArr, A = this.aArr;
-    for (let i = 0; i < this.n; i++) {
-      const p = this.pts[Math.min(i, this.pts.length - 1)];
-      if (!p) { A[i * 2] = A[i * 2 + 1] = 0; continue; }
-      P.set([p[0].x, p[0].y, p[0].z], i * 6); P.set([p[1].x, p[1].y, p[1].z], i * 6 + 3);
-      const a = i < this.pts.length ? (1 - i / this.n) * Math.max(0, this.fade) : 0;
-      A[i * 2] = 0.0; A[i * 2 + 1] = a;
+    else { this.fade -= dt * 6; if (this.pts.length) this.pts.pop(); }
+    const P = this.posArr, U = this.uvArr, k = this.pts.length, f = Math.max(0, this.fade);
+    // Catmull-Rom between samples so a fast swing draws a curve, not a fan of straight panes
+    const cr = (p0, p1, p2, p3, t, out) => {
+      const t2 = t * t, t3 = t2 * t;
+      return out.set(
+        0.5 * (2 * p1.x + (-p0.x + p2.x) * t + (2 * p0.x - 5 * p1.x + 4 * p2.x - p3.x) * t2 + (-p0.x + 3 * p1.x - 3 * p2.x + p3.x) * t3),
+        0.5 * (2 * p1.y + (-p0.y + p2.y) * t + (2 * p0.y - 5 * p1.y + 4 * p2.y - p3.y) * t2 + (-p0.y + 3 * p1.y - 3 * p2.y + p3.y) * t3),
+        0.5 * (2 * p1.z + (-p0.z + p2.z) * t + (2 * p0.z - 5 * p1.z + 4 * p2.z - p3.z) * t2 + (-p0.z + 3 * p1.z - 3 * p2.z + p3.z) * t3));
+    };
+    const b = new THREE.Vector3(), t = new THREE.Vector3(), total = Math.max(1, (k - 1) * this.sub);
+    for (let i = 0; i < this.m; i++) {
+      const seg = Math.floor(i / this.sub), s = (i % this.sub) / this.sub;
+      if (k < 2 || seg >= k - 1 && !(seg === k - 1 && s === 0)) { U[i * 4 + 1] = U[i * 4 + 3] = 0; U[i * 4] = U[i * 4 + 2] = 1;
+        const last = this.pts[k - 1]; if (last) { P.set([last[0].x, last[0].y, last[0].z], i * 6); P.set([last[1].x, last[1].y, last[1].z], i * 6 + 3); } continue; }
+      const q = (j) => this.pts[Math.max(0, Math.min(k - 1, j))];
+      cr(q(seg - 1)[0], q(seg)[0], q(seg + 1)[0], q(seg + 2)[0], s, b);
+      cr(q(seg - 1)[1], q(seg)[1], q(seg + 1)[1], q(seg + 2)[1], s, t);
+      P.set([b.x, b.y, b.z], i * 6); P.set([t.x, t.y, t.z], i * 6 + 3);
+      const age = Math.min(1, i / total + (1 - f));
+      U[i * 4] = age; U[i * 4 + 1] = 0; U[i * 4 + 2] = age; U[i * 4 + 3] = 1;
     }
     this.mesh.geometry.attributes.position.needsUpdate = true;
-    this.mesh.geometry.attributes.a.needsUpdate = true;
-    this.mesh.geometry.computeBoundingSphere();
+    this.mesh.geometry.attributes.uv2.needsUpdate = true;
+    this.mesh.visible = k > 1 && f > 0;
   }
 }
 
