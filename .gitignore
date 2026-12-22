@@ -1,0 +1,6 @@
+/android/app/src/main/assets/www/
+/android/app/build/
+/android/.gradle/
+/android/build/
+/android/keystore/
+*.jks

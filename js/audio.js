@@ -252,3 +252,6 @@ export function setTension(level) {   // 0 calm .. 1 boss
   if (!ambience || !ctx) return;
   ambience.dg.gain.setTargetAtTime(0.03 + level * 0.06, ctx.currentTime, 1.5);
 }
+
+// the Android app silences the game when you leave it
+window.__gothAudio = { suspend() { try { ctx && ctx.suspend(); } catch (e) { } }, resume() { try { ctx && ctx.resume(); } catch (e) { } } };
