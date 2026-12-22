@@ -638,7 +638,8 @@ export class Gorgemaw extends Enemy {
     super.die();
     if (this.rig.heart) this.rig.heart.value = 0; stopMusic(3);
     const G = this.game; G.fx.flash(this.hitPoint(), 5, 0.5, 0xff7a2a); G.fx.addShake(0.8); sfx.bossRoar();
-    setTimeout(() => { if (G.mini === this) { G.mini = null; G.hud.big('BEAST FELLED', '', 'gold', 2.6); sfx.felled(false); } }, 1600);
+    setTimeout(() => { if (G.mini === this) { G.mini = null; G.hud.big('BEAST FELLED', 'Its ember heart warms your flask: +1 Flask', 'gold', 3.2); sfx.felled(false);
+      const p = G.player; if (!this.rewarded) { this.rewarded = true; p.bonusFlasks = (p.bonusFlasks || 0) + 1; p.maxFlasks += 1; p.flasks = Math.min(p.maxFlasks, p.flasks + 1); } } }, 1600);
   }
 }
 

@@ -56,7 +56,7 @@ export class Player {
 
   reset(pos, yaw) {
     this.pos = pos.clone(); this.yaw = yaw; this.vel = new THREE.Vector3(); this.y = 0; this.vy = 0;
-    this.hp = this.maxHp; this.st = this.maxSt; this.post = 0; this.flame = 0; this.flasks = 3; this.maxFlasks = 3;
+    this.hp = this.maxHp; this.st = this.maxSt; this.post = 0; this.flame = 0; this.maxFlasks = 3 + (this.bonusFlasks || 0); this.flasks = this.maxFlasks;
     this.state = 'move'; this.t = 0; this.atk = null; this.hitSet = new Set();
     this.lastStUse = -9; this.lastPostHit = -9; this.guardPressT = -9; this.buffer = null; this.bufferT = 0;
     this.charge = 0; this.phase = 0; this.alive = true; this.iframe = false; this.armor = false;
