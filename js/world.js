@@ -313,21 +313,43 @@ export class World {
     this.emberMat = new THREE.ShaderMaterial({
       uniforms: { t: { value: 0 }, tCrust: { value: rockT }, tRust: { value: crustT } }, side: THREE.DoubleSide,
       vertexShader: 'varying vec2 vU; varying vec3 vW; void main(){ vU = uv; vec4 w = modelMatrix*vec4(position,1.); vW = w.xyz; gl_Position = projectionMatrix*viewMatrix*w; }',
+      transparent: true,
       fragmentShader: `varying vec2 vU; varying vec3 vW; uniform float t; uniform sampler2D tCrust, tRust; ${NOISE_GLSL}
+        vec2 eh2(vec2 p) { p = vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3))); return fract(sin(p) * 43758.5453); }
+        // distance to the nearest and second-nearest plate centre: cracks run where they're equal
+        vec2 ecell(vec2 x) {
+          vec2 i = floor(x), f = fract(x); float d1 = 8., d2 = 8.;
+          for (int a = -1; a <= 1; a++) for (int b = -1; b <= 1; b++) {
+            vec2 g = vec2(float(a), float(b)), o = eh2(i + g); o = .5 + .42 * sin(t * .12 + 6.283 * o);
+            vec2 r = g + o - f; float d = dot(r, r);
+            if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) d2 = d;
+          }
+          return vec2(sqrt(d1), sqrt(d2));
+        }
         void main(){
-          vec2 flow = vec2(-t * .18, 0.);
-          vec2 q = vW.xz * .07 + flow;
-          float plates = n(q * 1.3) * .6 + n(q * 3.1 + 7.) * .4;          // crust plates drifting downstream
-          float crack = 1. - smoothstep(.012, .05, abs(plates - .5)) ; crack = max(crack, (1. - smoothstep(.01, .035, abs(n(q * 7.3 + 3.) - .5))) * .6);       // bright seams between plates
-          vec3 rock = texture2D(tCrust, vW.xz * .045 + flow * .7).rgb;
-          float lum = dot(rock, vec3(.3,.59,.11));
-          vec3 crust = vec3(lum) * vec3(.5,.42,.38) * .6 + vec3(.06,.015,0.) * smoothstep(.2,.0,abs(plates-.5));
-          float edge = smoothstep(0.,.2,vU.y) * smoothstep(1.,.8,vU.y);
-          float heat = clamp(crack + smoothstep(.3, .12, lum) * .25 * n(q * 6. + t * .3), 0., 1.);
-          vec3 lava = mix(vec3(.9,.2,.02), vec3(1.,.72,.3), smoothstep(.5,1.,heat)) * (.95 + .25 * sin(t * 1.7 + vW.x * .2));
-          vec3 c = mix(crust, lava, heat * edge);
-          c = mix(crust * .6, c, edge);
-          gl_FragColor = vec4(c, 1.); }`,
+          vec2 flow = vec2(-t * .16, 0.);
+          vec2 q = vW.xz * .34 + flow;
+          q += (vec2(n(q * .6), n(q * .6 + 5.2)) - .5) * .9;                 // warp so plates are ragged, not tiles
+          vec2 c1 = ecell(q), c2 = ecell(q * 2.3 + 11.);
+          float gap = c1.y - c1.x, gap2 = c2.y - c2.x;
+          float crack = 1. - smoothstep(.0, .07, gap);                        // main seams between plates
+          crack = max(crack, (1. - smoothstep(.0, .05, gap2)) * .45 * smoothstep(.35, .1, gap));   // finer cracks near the seams
+          float bleed = exp(-gap * 11.) * .4;                                  // heat glowing into the plate edges
+          // the middle of the stream runs hotter: the crust breaks up into open molten channels
+          float mid = 1. - abs(vU.y - .5) * 2.;
+          float open = smoothstep(.74, .88, n(q * .45 + vec2(t * .05, 0.)) + mid * .16);
+          vec3 rock = texture2D(tCrust, vW.xz * .06 + flow * .7).rgb;
+          float lum = dot(rock, vec3(.3, .59, .11));
+          vec3 crust = vec3(lum) * vec3(.42, .36, .33) * .55;
+          float heat = clamp(max(crack, open) + bleed * (1. - open), 0., 1.);
+          float pulse = .9 + .2 * sin(t * 1.3 + vW.x * .15 + n(q * 2.) * 4.);
+          vec3 lava = mix(vec3(.62, .08, .005), vec3(1., .42, .08), smoothstep(.55, 1., heat)) * pulse;
+          vec3 c = mix(crust, lava * 1.15, heat);
+          // ragged, soft banks: the stream thins into charred ash instead of ending on a straight line
+          float jag = n(vW.xz * .25) * .3;
+          float edge = smoothstep(.0, .3 + jag, vU.y) * smoothstep(1., .7 - jag, vU.y);
+          c *= .45 + .55 * edge;
+          gl_FragColor = vec4(c, smoothstep(.0, .45, edge)); }`,
     });
     this.scene.add(new THREE.Mesh(g, this.emberMat));
   }
