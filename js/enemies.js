@@ -31,7 +31,7 @@ export class Enemy {
     const s = this.spawn;
     this.pos = new THREE.Vector3(s.x, 0, s.z); this.yaw = s.yaw ?? 0; this.vel = new THREE.Vector3(); this.y = 0; this.vy = 0;
     this.hp = this.maxHp; this.post = 0; this.lastHit = -9; this.alive = true; this.hittable = true; this.solid = true;
-    this.wounds?.clear(); this.lastBlow = null; this.deathAnim = null; this.poured = false; this.crumbled = false; this.restoreWeapon?.();
+    this.wounds?.clear(); this.lastBlow = null; this.deathAnim = null; this.poured = false; this.crumbled = false; this.restoreWeapon?.(); if (this.bladeBlood) this.bladeBlood.uBlood.value = 0;
     this.state = 'idle'; this.t = 0; this.cur = null; this.cool = 0; this.phase = Math.random() * 6; this.circleDir = Math.random() < 0.5 ? 1 : -1;
     this.root.visible = true; this.root.scale.setScalar(1); this.root.position.copy(this.pos);
     this.aggro = false; this.deathT = 0; this.anim.stop(0);
@@ -175,7 +175,7 @@ export class Enemy {
     this.anim.stop(0.25);
   }
   recoverTime() { return 0.6 + Math.random() * 0.6; }
-  onLanded() { }
+  onLanded() { if (this.bladeBlood) this.bladeBlood.uBlood.value = Math.min(1, this.bladeBlood.uBlood.value + 0.22); }
   doShock(a) {
     const g = this.game;
     const c = this.pos.clone().add(new THREE.Vector3(Math.sin(this.yaw), 0, Math.cos(this.yaw)).multiplyScalar(a.shockAt || 2.5));
@@ -202,7 +202,7 @@ export class Enemy {
       this.glowMats = [];
       // only the weapon glows (the scanned bodies keep their own materials, wounds and all)
       (this.rig.weapon || new THREE.Object3D()).traverse(o => { if (o.isMesh && o.material && o.material.isMeshStandardMaterial && o.material.metalness > 0.85) {
-        o.material = o.material.clone(); this.glowMats.push(o.material); } });
+        if (!o.material.userData.own) o.material = o.material.clone(); this.glowMats.push(o.material); } });
     }
     for (const m of this.glowMats) { m.emissive.copy(on ? RED : (this.baseGlow || new THREE.Color(0, 0, 0))); m.emissiveIntensity = on ? 2.5 : 1; }
   }
@@ -381,6 +381,7 @@ export class Footman extends Enemy {
     dressRig(rig, SKINS[want] ? want : 'undead_footman', { height: 1.8, yaw: -Math.PI / 2 });
     this.init(rig, CLIPS);
     this.stance = P.ready;
+    this.bladeBlood = game.blood.coatBlade(rig.weapon);   // their blades redden as they cut you
   }
   think(dt) {
     const p = this.player, d = this.distP();
@@ -756,6 +757,7 @@ export class Warden extends Enemy {
     }
     this.init(rig, CLIPS);
     this.stance = P.ready; this.reachBonus = 1.25;
+    this.bladeBlood = game.blood.coatBlade(rig.weapon);
   }
   reset() { super.reset(); if (this._eyesHot && this.eyes) { for (const ey of this.eyes) { ey.material.color.setRGB(3.2, 1.1, 0.25); ey.scale.multiplyScalar(1 / 1.3); } this._eyesHot = false; } this.phase2 = false; this.speedMul = 1; this.baseGlow = new THREE.Color(0, 0, 0); this.state = 'dormant'; this.sinceRest = 0; this.chain = 0; this.dormantPose(); }
   dormantPose() { this.anim.apply(P.kneel); }
@@ -835,7 +837,7 @@ export class Warden extends Enemy {
     this.speedMul = 1.18; this.baseGlow = new THREE.Color(0.9, 0.3, 0.05);
     // the greatsword catches fire
     const w = this.rig.weapon;
-    w.traverse(o => { if (o.isMesh && o.material.metalness > 0.85) { o.material = o.material.clone(); o.material.emissive = new THREE.Color(1, 0.35, 0.05); o.material.emissiveIntensity = 1.6; } });
+    w.traverse(o => { if (o.isMesh && o.material.metalness > 0.85) { if (!o.material.userData.own) o.material = o.material.clone(); o.material.emissive = new THREE.Color(1, 0.35, 0.05); o.material.emissiveIntensity = 1.6; } });
     this.glowMats = null; this.setGlow(false);
     this.trail.mat.uniforms.color.value.set(0xff6a20);
   }

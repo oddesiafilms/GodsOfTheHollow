@@ -133,7 +133,7 @@ export class FX {
       g.strokeStyle = 'rgba(255,255,230,.9)'; g.lineWidth = 3; g.beginPath(); g.moveTo(0, 64); g.lineTo(128, 64); g.moveTo(64, 0); g.lineTo(64, 128); g.stroke();
       return new THREE.CanvasTexture(cv);
     })();
-    this.flashMat = new THREE.SpriteMaterial({ map: tex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true });
+    this.flashMat = new THREE.SpriteMaterial({ map: tex, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false, transparent: true });
   }
   trail(color) { const t = new Trail(this.scene, color); this.trails.push(t); return t; }
 

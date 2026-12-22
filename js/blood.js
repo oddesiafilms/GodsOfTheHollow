@@ -116,7 +116,7 @@ export class Blood {
       o.geometry.computeBoundingBox(); const b = o.geometry.boundingBox, sz = b.getSize(new THREE.Vector3());
       const ax = sz.x > sz.y ? (sz.x > sz.z ? 0 : 2) : (sz.y > sz.z ? 1 : 2), lo = b.min.getComponent(ax), hi = b.max.getComponent(ax);
       const tipHi = Math.abs(hi) > Math.abs(lo);
-      const m = o.material = o.material.clone();
+      const m = o.material = o.material.clone(); m.userData.own = true;
       m.onBeforeCompile = (sh) => {
         sh.uniforms.uBlood = U.uBlood;
         sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying float vAlong; varying vec2 vCross;')
@@ -127,7 +127,7 @@ export class Blood {
           .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
             float bn = fract(sin(dot(floor(vCross + vAlong * 60.), vec2(12.9898, 78.233))) * 43758.5453);
             float reach = 1. - uBlood * .85; bl = smoothstep(reach - .05, reach + .08, vAlong + (bn - .5) * .12) * step(.01, uBlood);
-            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.16, .008, .006), bl * .92);
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.085, .005, .004), bl * .94);
             roughnessFactor = mix(roughnessFactor, .2, bl);`)
           .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = mix(metalnessFactor, .05, bl);');
       };
