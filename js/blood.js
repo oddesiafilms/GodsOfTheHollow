@@ -2,7 +2,7 @@
 // and blood that builds up along the blade from the tip.
 import * as THREE from 'three';
 
-const BLOOD = new THREE.Color(0.2, 0.012, 0.008);
+const BLOOD = new THREE.Color(0.12, 0.008, 0.005);
 
 // four irregular splat shapes on one 2x2 sheet, drawn once
 function splatSheet() {
