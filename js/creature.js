@@ -231,3 +231,12 @@ export const GORGE_CLIPS = {
   stagger: ck(3.2, [[0, GP.hurt], [0.4, GP.down], [3.2, GP.down]], { hold: true }),
   death: ck(2.2, [[0, GP.hurt], [0.5, GP.roar], [1.3, GP.down], [2.2, GP.dead]], { hold: true }),
 };
+// an Ash Hound left alone: hunched over, tearing at what's on the ground
+export function houndFeed(phase, t) {
+  const b = hound2Loco(phase, 0, t);
+  return Object.assign(b, {
+    chest: [0, 0, -0.18], neck: [0, Math.sin(t * 3.1) * 0.18, -1.05], head: [0, 0, -0.12 + Math.sin(t * 7) * 0.12],
+    snout: [0, 0, -0.15 - Math.max(0, Math.sin(t * 7)) * 0.2], fr: [0, 0, 0.22], fl: [0, 0, 0.16], frE: [0, 0, -0.35], flE: [0, 0, -0.3],
+    br: [0, 0, -0.05], bl: [0, 0, -0.05], t0: [0, 0.2 + Math.sin(t * 1.3) * 0.1, 0.05], earR: [0, 0, -0.5], earL: [0, 0, -0.5], lift: [0, -0.06, 0.04],
+  });
+}

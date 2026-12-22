@@ -6,7 +6,7 @@ import { buildHumanoid, buildHound, Animator, mat } from './rig.js';
 import { CLIPS, HOUND_CLIPS, P, humanoidLoco, houndLoco, gaitRate } from './anims.js';
 import { RULES, yawTo, angleDiff, turnToward, flatDist, inArc, facingAttacker } from './combat.js';
 import { sfx, playMusic, stopMusic } from './audio.js';
-import { CREATURES, buildCreatureRig, CHOUND_CLIPS, hound2Loco, gorgeLoco, GORGE_CLIPS, GORGE_POSES } from './creature.js';
+import { CREATURES, buildCreatureRig, CHOUND_CLIPS, hound2Loco, houndFeed, gorgeLoco, GORGE_CLIPS, GORGE_POSES } from './creature.js';
 
 const RED = new THREE.Color(1, 0.15, 0.08);
 
@@ -425,7 +425,7 @@ export class Hound extends Enemy {
     const p = this.player, d = this.distP();
     switch (this.state) {
       case 'idle':
-        this.brake(dt); this.anim.update(dt, this.locoBase(dt, 0));
+        this.brake(dt); this.anim.update(dt, this.real ? houndFeed(this.phase, this.time + this.spawn.x) : this.locoBase(dt, 0));
         if (d < (this.game.mini?.alive ? 7 : 17) || this.aggro) { this.aggro = true; this.setState('howl', 'howl', { blend: 0.1 }); }
         break;
       case 'howl': this.brake(dt); this.face(dt, 4); this.anim.update(dt, this.locoBase(dt, 0)); if (this.t > 1.1) { this.setState('chase'); this.anim.stop(0.2); this.cool = Math.random(); } break;
