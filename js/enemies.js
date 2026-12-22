@@ -369,7 +369,13 @@ export class Footman extends Enemy {
       thrust: { clip: 'light4', wind: 0.38, speed: 0.95, active: [0.26, 0.38], dmg: 28, post: 22, range: 2.9, arc: 35, lunge: 2.4, track: 3 },
       overhead: { clip: 'light3', wind: 0.3, speed: 0.9, active: [0.22, 0.32], dmg: 32, post: 26, range: 2.4, arc: 60, lunge: 1.2, track: 2.5, weight: 1.5 },
     };
-    const rig = buildHumanoid({ armor: 0x4a4540, cloth: 0x332a22, under: 0x231d19, trim: 0x5a4a32, helm: spawn.hood ? 'hood' : 'knight', weapon: 'rusty', shield: true, eyes: 0xff7a2a, capeColor: 0x2c241f, cape: !spawn.hood });
+    const rig = buildHumanoid({ armor: 0x4a4540, cloth: 0x332a22, under: 0x231d19, trim: 0x5a4a32, helm: spawn.hood ? 'hood' : 'knight', weapon: spawn.sergeant ? 'greatsword' : 'rusty', shield: true, eyes: 0xff7a2a, capeColor: 0x2c241f, cape: !spawn.hood });
+    if (spawn.sergeant) {
+      // the sergeant: a two-handed blade, slower and far heavier blows, harder to put down
+      rig.weapon.scale.setScalar(0.78);
+      this.maxHp = 150; this.maxPost = 100; this.runSpeed = 3.3; this.swingWeight = 1.8; this.reachBonus = 1.15;
+      for (const a of Object.values(this.attacks)) { a.wind *= 1.12; a.dmg = Math.round(a.dmg * 1.45); a.post = Math.round(a.post * 1.4); a.range += 0.6; a.weight = Math.max(1.6, (a.weight || 1) * 1.4); a.speed *= 0.92; }
+    }
     // the Tripo-made undead: hooded pilgrims, heavier sergeants, and the rank-and-file soldiers
     const want = spawn.hood ? 'undead_pilgrim' : spawn.sergeant ? 'undead_sergeant' : 'undead_footman';
     dressRig(rig, SKINS[want] ? want : 'undead_footman', { height: 1.8, yaw: -Math.PI / 2 });
