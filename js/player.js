@@ -178,7 +178,12 @@ export class Player {
     const target = this.game.lockTarget;
     const tv = new THREE.Vector3(mv.x, 0, mv.z);
     if (tv.lengthSq() > 0.0001) tv.normalize();
-    tv.multiplyScalar(speed * mv.mag);
+    // keep the stick pushed all the way, away from a fight, and he breaks into a sprint
+    const full = this.state === 'move' && mv.mag > 0.9 && !target && speed >= RUN;
+    if (full) { if ((this._calmT = (this._calmT || 0) - dt) <= 0) { this._calmT = 0.3; this._calm = !this.game.enemies.some(e => e.alive && e.aggro && flatDist(e.pos, this.pos) < 10); } }
+    this.runT = full && this._calm ? (this.runT || 0) + dt : 0;
+    const sprint = 1 + 0.32 * THREE.MathUtils.smoothstep(this.runT, 0.9, 1.8);
+    tv.multiplyScalar(speed * mv.mag * sprint);
     const k = 1 - Math.exp(-dt * 14);
     this.vel.x += (tv.x - this.vel.x) * k; this.vel.z += (tv.z - this.vel.z) * k;
     const sp = Math.hypot(this.vel.x, this.vel.z);
@@ -188,7 +193,7 @@ export class Player {
       const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw);
       if (sp > 0.1) strafeDir = { z: (this.vel.x * fx + this.vel.z * fz) / sp, x: (this.vel.x * fz - this.vel.z * fx) / sp };
     } else if (face && sp > 0.3) this.yaw = turnToward(this.yaw, Math.atan2(this.vel.x, this.vel.z), dt * 13);
-    const s01 = Math.min(1, sp / RUN);
+    const s01 = Math.min(1, sp / RUN), sprintLean = Math.max(0, sp - RUN) * 0.06;
     this.phase += dt * gaitRate(sp, RUN);
     if (sp > 1 && Math.floor(this.phase / Math.PI) !== this.lastStepPhase) { this.lastStepPhase = Math.floor(this.phase / Math.PI); sfx.step(false, sp);
       if (sp > 3.6) { const f = this.pos.clone().add(new THREE.Vector3(Math.sin(this.yaw) * 0.25, 0.05, Math.cos(this.yaw) * 0.25)); for (let k = 0; k < 3; k++) this.game.fx.dust.emit(f, new THREE.Vector3((Math.random() - 0.5) * 0.8, 0.25 + Math.random() * 0.35, (Math.random() - 0.5) * 0.8), new THREE.Color(0.3, 0.28, 0.26).multiplyScalar(0.8 + Math.random() * 0.4), 0.5 + Math.random() * 0.4, 1.2, 2.5); } }
@@ -201,7 +206,7 @@ export class Player {
     this._lean = (this._lean || 0) + (THREE.MathUtils.clamp(acc * 0.02, -0.22, 0.18) - (this._lean || 0)) * kl;
     this._bank = (this._bank || 0) + (THREE.MathUtils.clamp(-dy / Math.max(dt, 1e-3) * 0.025 * s01, -0.2, 0.2) - (this._bank || 0)) * kl;
     const L = this.locoPose;
-    L.chest = [(L.chest?.[0] || 0) + this._lean, L.chest?.[1] || 0, (L.chest?.[2] || 0) + this._bank * 0.5];
+    L.chest = [(L.chest?.[0] || 0) + this._lean + sprintLean, L.chest?.[1] || 0, (L.chest?.[2] || 0) + this._bank * 0.5];
     L.hips = [(L.hips?.[0] || 0) + this._lean * 0.4, L.hips?.[1] || 0, (L.hips?.[2] || 0) + this._bank];
     if (this.state === 'guard') Object.assign(this.locoPose, { rSh: P.block.rSh, rEl: P.block.rEl, rHand: P.block.rHand, lSh: P.block.lSh, lEl: P.block.lEl });
     this.anim.update(dt, this.locoPose);
