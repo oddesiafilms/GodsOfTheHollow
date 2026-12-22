@@ -12,7 +12,7 @@ import { Input } from './input.js';
 import { bakeHFAO, applyHFAO } from './hfao.js';
 // depth haze: clear air close by, thickening past ~20 m so the far city and hills fall back into the smoke
 THREE.ShaderChunk.fog_fragment = THREE.ShaderChunk.fog_fragment.replace('float fogFactor = 1.0 - exp( - fogDensity * fogDensity * vFogDepth * vFogDepth );',
-  'float fogD = max( vFogDepth - 20.0, 0.0 ); float fogFactor = 1.0 - exp( - fogDensity * fogDensity * fogD * fogD );');
+  'float fogD = max( vFogDepth - 34.0, 0.0 ); float fogFactor = 1.0 - exp( - fogDensity * fogDensity * fogD * fogD );');
 import { World, LAYOUT, loadTerrainData } from './world.js';
 import { loadKit } from './kit.js';
 import { loadScans } from './scan.js';
@@ -42,7 +42,7 @@ class Game {
     // with post-processing on, the screen's own multisampling is never used, so don't pay for it
     this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: this.quality !== 'high', powerPreference: 'high-performance' });
     this.touchDevice = matchMedia('(pointer: coarse)').matches;
-    this.resScale = this.touchDevice ? 0.8 : 1; this.frameAvg = 16; this.resT = 0;
+    this.resScale = 1; this.frameAvg = 16; this.resT = 0;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping; this.renderer.toneMappingExposure = 0.95;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.shadowMap.enabled = true; this.renderer.shadowMap.type = this.touchDevice ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
@@ -131,8 +131,21 @@ class Game {
           float v = smoothstep(.95, .3, length(vUv - .5) * 1.25); c *= mix(1. - uVig, 1., v);
           gl_FragColor = vec4(clamp(c, 0., 1.), 1.); }` });
     this.composer.addPass(this.grade);
+    // contrast-adaptive sharpening: crisps edges and texture without halos, the last step before the screen
+    this.sharpen = new ShaderPass({
+      uniforms: { tDiffuse: { value: null }, uPx: { value: new THREE.Vector2(1 / 1280, 1 / 800) }, uSharp: { value: 0.7 } },
+      vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
+      fragmentShader: `uniform sampler2D tDiffuse; uniform vec2 uPx; uniform float uSharp; varying vec2 vUv;
+        void main(){
+          vec3 a = texture2D(tDiffuse, vUv + vec2(0., -uPx.y)).rgb, b = texture2D(tDiffuse, vUv + vec2(-uPx.x, 0.)).rgb, c = texture2D(tDiffuse, vUv).rgb,
+               d = texture2D(tDiffuse, vUv + vec2(uPx.x, 0.)).rgb, e = texture2D(tDiffuse, vUv + vec2(0., uPx.y)).rgb;
+          vec3 mn = min(min(min(a, b), min(d, e)), c), mx = max(max(max(a, b), max(d, e)), c);
+          vec3 amp = sqrt(clamp(min(mn, 1. - mx) / max(mx, vec3(1e-4)), 0., 1.));
+          vec3 w = amp * (-1. / mix(8., 4.5, uSharp));
+          gl_FragColor = vec4(clamp((c + (a + b + d + e) * w) / (1. + 4. * w), 0., 1.), 1.); }` });
+    this.composer.addPass(this.sharpen);
     // the look, tuned against real overcast photos with clear air fixed (tools/tune.py)
-    this.setLook({"exposure": 1.1125, "contrast": 0.9025, "saturation": 0.87, "hemi": 1.55, "sun": 2.8, "bright": 0.0325, "env": 0.5125, "fogDensity": 0.0056, "haze": 0.35, "mist": 0.35, "shafts": 0.0, "fogL": 1.0, "skyExp": 1.05});
+    this.setLook({"exposure": 1.1125, "contrast": 0.98, "saturation": 0.87, "hemi": 1.55, "sun": 2.8, "bright": 0.0325, "env": 0.5125, "fogDensity": 0.0047, "haze": 0.3, "mist": 0.18, "shafts": 0.0, "fogL": 1.0, "skyExp": 1.05});
   }
   applyAO() { if (this.gtao) this.gtao.enabled = !!this.ao && this.quality === 'high'; }
   applyQuality() {
@@ -147,15 +160,17 @@ class Game {
   // render resolution: the screen's sharpness times a scale that follows the frame rate
   setRes() {
     const hi = this.quality === 'high';
-    const dpr = Math.min(devicePixelRatio || 1, hi ? 1.5 : 1) * this.resScale;
+    const cap = hi ? (this.maxSharp ? 3 : 1.5) : 1;   // Max sharpness: every pixel the screen has
+    const dpr = Math.min(devicePixelRatio || 1, cap) * this.resScale;
     this.renderer.setPixelRatio(dpr); this.composer.setPixelRatio(dpr);
     if (this.world?.fallU) this.world.fallU.uPx.value = dpr * innerHeight / 800;
+    if (this.sharpen) this.sharpen.uniforms.uPx.value.set(1 / (innerWidth * dpr), 1 / (innerHeight * dpr));
   }
   adaptRes(frameMs) {
     this.frameAvg += (Math.min(frameMs, 100) - this.frameAvg) * 0.05; this.resT += frameMs / 1000;
     if (this.resT < 1.5 || this.fixedRes) return;
     let s = this.resScale;
-    if (this.frameAvg > 21) s = Math.max(0.5, s * 0.87);          // under ~48 fps: draw fewer pixels
+    if (this.frameAvg > 21) s = Math.max(0.7, s * 0.9);          // under ~48 fps: draw fewer pixels
     else if (this.frameAvg < 15.5 && this.resT > 4) s = Math.min(1, s * 1.06);   // steady 60: sharpen again
     else return;
     if (Math.abs(s - this.resScale) > 0.01) { this.resScale = s; this.setRes(); this.resize(); }
@@ -165,6 +180,7 @@ class Game {
     const w = innerWidth, h = innerHeight;
     this.renderer.setSize(w, h, false); this.composer.setSize(w, h);
     this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
+    const pr = this.renderer.getPixelRatio(); if (this.sharpen) this.sharpen.uniforms.uPx.value.set(1 / (w * pr), 1 / (h * pr));
     const touch = matchMedia('(pointer: coarse)').matches;
     document.getElementById('rotate').classList.toggle('hidden', !(touch && h > w && this.mode !== 'title'));
   }

@@ -34,6 +34,8 @@ export class UI {
     const q = $('qualBtn'), d = $('diffBtn'), s = $('sndBtn'), v = $('vibBtn'), sens = $('sensSlider');
     q.textContent = game.quality === 'high' ? 'High' : 'Low';
     q.addEventListener('click', () => { game.quality = game.quality === 'high' ? 'low' : 'high'; store.set('goth.quality', game.quality); game.applyQuality(); q.textContent = game.quality === 'high' ? 'High' : 'Low'; });
+    const sh = $('sharpBtn'); game.maxSharp = store.get('goth.sharp', 'standard') === 'max'; sh.textContent = game.maxSharp ? 'Max' : 'Standard'; game.setRes(); game.resize();
+    sh.addEventListener('click', () => { game.maxSharp = !game.maxSharp; sh.textContent = game.maxSharp ? 'Max' : 'Standard'; store.set('goth.sharp', game.maxSharp ? 'max' : 'standard'); game.resScale = 1; game.setRes(); game.resize(); });
     const ao = $('aoBtn'); game.ao = store.get('goth.ao', 'off') === 'on'; ao.textContent = game.ao ? 'On' : 'Off'; game.applyAO();
     ao.addEventListener('click', () => { game.ao = !game.ao; ao.textContent = game.ao ? 'On' : 'Off'; store.set('goth.ao', game.ao ? 'on' : 'off'); game.applyAO(); });
     const showDiff = () => { d.textContent = game.diff.label; $('diffNote').textContent = DIFF_NOTES[game.diffKey]; };

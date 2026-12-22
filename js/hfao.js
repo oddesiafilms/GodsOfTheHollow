@@ -5,7 +5,12 @@
 // and anything under an arch or a roof fall into soft shadow, the way bounced light behaves in real places.
 import * as THREE from 'three';
 
-export const HF = { tHF: { value: null }, uHF: { value: new THREE.Vector4() }, uHFk: { value: 1 } };
+export const HF = { tHF: { value: null }, uHF: { value: new THREE.Vector4() }, uHFk: { value: 1 }, tDet: { value: null } };
+// fine grain and pitting from a real rock photo, shown up close on every world surface
+{
+  const t = new THREE.TextureLoader().load('assets/tex/detail_rock.png');
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; t.colorSpace = THREE.NoColorSpace; HF.tDet.value = t;
+}
 
 // shader code shared by every lit material that opts in with USE_HFAO
 const C = THREE.ShaderChunk;
@@ -16,6 +21,7 @@ C.common += `
 #endif`;
 C.common += `
 #ifdef USE_HFGRIME
+  uniform sampler2D tDet;
   float hfHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
   float hfNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
     return mix(mix(hfHash(i), hfHash(i + vec2(1, 0)), f.x), mix(hfHash(i + vec2(0, 1)), hfHash(i + vec2(1, 1)), f.x), f.y); }
@@ -25,6 +31,12 @@ C.alphamap_fragment += `
 #ifdef USE_HFGRIME
   {
     vec3 gN = inverseTransformDirection(normalize(vNormal), viewMatrix);
+    {   // close-up grain: two scales of real rock detail, the fine one fading out with distance
+      vec3 an = abs(gN); vec2 duv = an.y > .6 ? vHfW.xz : (an.x > an.z ? vHfW.zy : vHfW.xy);
+      float dfade = 1. - smoothstep(5., 16., length(vHfW - cameraPosition));
+      float grain = (texture2D(tDet, duv * 1.6).r - .5) * dfade + (texture2D(tDet, duv * .43 + .37).r - .5) * .35;
+      diffuseColor.rgb *= clamp(1. + grain * .6, .6, 1.4);
+    }
     float gFlat = smoothstep(.35, .65, abs(gN.y));
     vec2 gD = normalize(gN.xz + 1e-4) * (1. - gFlat);
     vec2 gUV = (vHfW.xz + gN.xz * .3 - uHF.xy) * uHF.zw;
@@ -42,6 +54,24 @@ C.alphamap_fragment += `
     }
   }
 #endif`;
+// close-up relief: the same rock detail bends the surface normal near the camera
+C.clearcoat_normal_fragment_begin = `
+#ifdef USE_HFGRIME
+  {
+    vec3 wN = inverseTransformDirection(normal, viewMatrix), an = abs(wN);
+    float dfade = 1. - smoothstep(4., 14., length(vHfW - cameraPosition));
+    if (dfade > 0.) {
+      vec3 tu, tv; vec2 duv;
+      if (an.y > .6) { duv = vHfW.xz; tu = vec3(1., 0., 0.); tv = vec3(0., 0., 1.); }
+      else if (an.x > an.z) { duv = vHfW.zy; tu = vec3(0., 0., 1.); tv = vec3(0., 1., 0.); }
+      else { duv = vHfW.xy; tu = vec3(1., 0., 0.); tv = vec3(0., 1., 0.); }
+      vec3 dt = texture2D(tDet, duv * 1.6).rgb;
+      vec3 off = (tu * (dt.b - .5) + tv * (dt.g - .5)) * 1.5 * dfade;
+      normal = normalize(normal + (viewMatrix * vec4(off, 0.)).xyz);
+    }
+  }
+#endif
+` + C.clearcoat_normal_fragment_begin;
 C.project_vertex += `
 #ifdef USE_HFAO
   vHfW = transpose(mat3(viewMatrix)) * (mvPosition.xyz - viewMatrix[3].xyz);
