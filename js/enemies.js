@@ -521,7 +521,7 @@ export class Gorgemaw extends Enemy {
   beginAttack(name) { super.beginAttack(name); this.spat = false; }
   awaken() {
     if (this.engaged) return;
-    this.engaged = true; this.aggro = true; this.game.mini = this;
+    this.engaged = true; this.aggro = true; this.game.mini = this; this.game.miniIntroT = 2.6;
     this.setState('intro', 'intro', { blend: 0.2 }); this.yaw = yawTo(this.pos, this.player.pos);
     const G = this.game; sfx.bossRoar(); setTimeout(() => G.fx.addShake(0.7), 1000); playMusic('music_battle', 0.4);
     G.hud.big(this.name.toUpperCase(), this.title, '', 3);
@@ -546,7 +546,7 @@ export class Gorgemaw extends Enemy {
     switch (this.state) {
       case 'dormant':
         this.brake(dt); this.anim.update(dt, GORGE_POSES.sleep);
-        if (p.alive && (d < 15 || this.aggro)) this.awaken();
+        if (p.alive && (d < 12 || this.aggro)) this.awaken();
         break;
       case 'intro': this.brake(dt); this.face(dt, 1.5); this.anim.update(dt, this.locoBase(dt, 0)); if (this.t > 2.7) { this.setState('chase'); this.anim.stop(0.3); this.cool = 0.5; } break;
       case 'chase': {

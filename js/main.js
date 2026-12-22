@@ -91,7 +91,7 @@ class Game {
       { T: Footman, x: -1.8, z: -24, yaw: 0, kneel: true },
       { T: Footman, x: 2.6, z: -30, yaw: 0.3, hood: true },
       // the beast that climbed out of the ember river, asleep across the causeway
-      { T: Gorgemaw, x: 0, z: -44, yaw: 0 },
+      { T: Gorgemaw, x: 0, z: -46, yaw: 0 },
       // the hounds that feed on what it leaves
       { T: Hound, x: -2.4, z: -57, yaw: 0 },
       { T: Hound, x: 2.4, z: -60, yaw: 0 },
@@ -481,9 +481,18 @@ class Game {
     }
     let dist = this.bossActive || (this.mini && this.mini.alive) ? 6.8 : 5.4;
     if (this.zoomT > 0) { this.zoomT -= dt; dist *= 0.72; }
+    // the beast wakes: swing round behind the player to face it, pulled back to take in its size
+    const mi = this.miniIntroT > 0 && this.mini;
+    if (mi) {
+      this.miniIntroT -= dt; dist = 8.5;
+      const want = Math.atan2(p.pos.x - this.mini.pos.x, p.pos.z - this.mini.pos.z);
+      let d = want - this.camYaw; d = Math.atan2(Math.sin(d), Math.cos(d)); this.camYaw += d * Math.min(1, dt * 4);
+      this.camPitch += (0.2 - this.camPitch) * Math.min(1, dt * 3);
+    }
     this.camDist += (dist - this.camDist) * Math.min(1, dt * 3);
     const look = p.pos.clone().setY(1.55);
-    if (t && !intro) look.lerp(t.pos.clone().setY(Math.min(2.4, t.rig.height * 0.6)), 0.28);
+    if (mi) look.lerp(this.mini.pos.clone().setY(2.2), 0.45);
+    else if (t && !intro) look.lerp(t.pos.clone().setY(Math.min(2.4, t.rig.height * 0.6)), 0.28);
     if (intro) {
       // orbit the Warden while he rises
       const b = this.boss, u = 1 - this.introT / 3.4;
