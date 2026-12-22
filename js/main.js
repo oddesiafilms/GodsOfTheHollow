@@ -666,6 +666,7 @@ class Game {
     if (p.skyExp != null) s.uExp.value = p.skyExp; if (p.skySat != null) s.uSat.value = p.skySat; if (p.skyTint) s.uTint.value.copy(C(p.skyTint)); if (p.haze != null) s.uHazeAmt.value = p.haze;
     if (p.contrast != null) g.uCon.value = p.contrast; if (p.saturation != null) g.uSat.value = p.saturation; if (p.bright != null) g.uBri.value = p.bright;
     if (p.gain) g.uGain.value.set(...p.gain); if (p.lift) g.uLift.value.set(...p.lift); if (p.vignette != null) g.uVig.value = p.vignette;
+    if (p.bloom != null && this.bloom) this.bloom.strength = p.bloom;
     this.look = { ...(this.look || {}), ...p };
   }
   render() { if (this.sharpen) this.sharpen.uniforms.uT.value = performance.now() / 1000; if (this.quality === 'high') this.composer.render(); else this.renderer.render(this.scene, this.camera); }

@@ -5,6 +5,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { World } from './world.js';
 import { stoneMat } from './sanctum.js';
 import { Warden } from './enemies.js';
+import { buildMagic, updateSpirits } from './elderwood_fx.js';
 
 const rand = (seed) => () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
 function tex(url, rep = 1, srgb = true) { const t = new THREE.TextureLoader().load(url); if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rep, rep); t.anisotropy = 8; return t; }
@@ -20,7 +21,7 @@ const sstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a)
 
 // ---------- the walkable ground: clearings joined by forest paths ----------
 // [x, z, radius]; the path runs north (towards -z) from the arrival glade to the Heartwood
-const NODES = [
+export const NODES = [
   [0, 2, 11],      // 0 arrival glade (the way home stands at its south edge)
   [-3, -22, 4.6],
   [-10, -46, 13],  // 2 the Mossy Hollow
@@ -32,7 +33,7 @@ const NODES = [
   [0, -166, 4.4],  // 8 the thorn gate
   [0, -194, 21],   // 9 the Heartwood
 ];
-const STREAM_Z = -92, STREAM_W = 4.2, LOG_X = 4, GATE_Z = -171.5;
+export const STREAM_Z = -92, STREAM_W = 4.2, LOG_X = 4, GATE_Z = -171.5;
 const SHAPES = [];
 NODES.forEach(([x, z, r]) => SHAPES.push({ c: true, x, z, r }));
 for (let i = 0; i < NODES.length - 1; i++) {
@@ -110,7 +111,14 @@ export class Elderwood {
     this.sunDir = new THREE.Vector3(-0.35, 0.86, 0.37).normalize();
     this.buildSky(); this.buildLights(quality); this.buildGround(); this.buildStream(); this.buildTrees(); this.buildElderTree();
     this.buildUndergrowth(); this.buildMushrooms(); this.buildShafts(); this.buildShrines(); this.buildGate(); this.buildLife();
-    this.look = { exposure: 1.02, contrast: 1.06, saturation: 1.14, hemi: 1.15, sun: 3.4, fill: 0.4, bright: 0, env: 0.4, fogDensity: 0.0105, skyExp: 1.0 };
+    buildMagic(this, { sdWalk, NODES, STREAM_Z });
+    // the light changes as you go deeper: warm gold at the glade, a glowing blue dusk at the Heartwood
+    this.MOOD = {
+      gold: { sun: new THREE.Color(0xffd9a0), sunI: 3.4, sky: new THREE.Color(0xd4ecc4), gnd: new THREE.Color(0x4f6c3c), hemiI: 1.5, fog: new THREE.Color(0x6fc4b8), fogD: 0.0115, top: new THREE.Color(0xd8f2d0), shaft: new THREE.Color(1, 0.88, 0.6) },
+      dusk: { sun: new THREE.Color(0xb090ff), sunI: 1.2, sky: new THREE.Color(0x7090e0), gnd: new THREE.Color(0x1a2238), hemiI: 0.85, fog: new THREE.Color(0x2b5582), fogD: 0.013, top: new THREE.Color(0x4458a8), shaft: new THREE.Color(0.6, 0.75, 1) },
+    };
+    this.dusk = 0;
+    this.look = { exposure: 1.02, contrast: 1.0, saturation: 1.14, hemi: 1.15, sun: 3.4, fill: 0.4, bright: 0, env: 0.4, fogDensity: 0.0105, skyExp: 1.0, bloom: 0.85 };
     this.enemySpawns = [
       // the Mossy Hollow: hounds at their kill, a pilgrim watching
       { type: 'Hound', x: -13, z: -44, yaw: 0.4 }, { type: 'Hound', x: -8, z: -49, yaw: -0.3 }, { type: 'Hound', x: -15, z: -51, yaw: 0.9 },
@@ -279,6 +287,7 @@ export class Elderwood {
       if (Math.hypot(t.x, t.z) > -1) this.obstacles.push({ x: t.x, z: t.z, r: t.R + 0.6 });
     }
     const leafMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, flatShading: true });
+    leafMat.onBeforeCompile = (s) => { s.fragmentShader = s.fragmentShader.replace('#include <opaque_fragment>', 'outgoingLight += vec3(.75, .9, .35) * pow(1. - abs(dot(normal, normalize(vViewPosition))), 3.) * .45;\n#include <opaque_fragment>'); };
     for (const ch of chunks.values()) {
       const tm = new THREE.Mesh(mergeGeometries(ch.trunk), this.barkMat()); tm.castShadow = tm.receiveShadow = true; this.scene.add(tm);
       const lm = new THREE.Mesh(mergeGeometries(ch.leaf), leafMat); lm.castShadow = true; lm.receiveShadow = false; lm.userData.noHF = true; this.scene.add(lm);
@@ -387,13 +396,14 @@ export class Elderwood {
     const cap = new THREE.SphereGeometry(0.28, 12, 6, 0, Math.PI * 2, 0, Math.PI * 0.5); cap.scale(1, 0.62, 1); cap.translate(0, 0.48, 0);
     const sm = new THREE.MeshStandardMaterial({ color: 0xe8e0d0, roughness: 0.8 });
     const cm = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.5, emissive: 0xffffff });
-    cm.onBeforeCompile = (s) => { s.fragmentShader = s.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance = vColor * 1.6;'); };
+    this.mushU = { value: 1.6 };
+    cm.onBeforeCompile = (s) => { s.uniforms.uGlow = this.mushU; s.fragmentShader = 'uniform float uGlow;\n' + s.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance = vColor * uGlow;'); };
     const si = new THREE.InstancedMesh(stem, sm, items.length), ci = new THREE.InstancedMesh(cap, cm, items.length);
     const M = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), c = new THREE.Color();
     items.forEach((it, i) => {
       M.compose(new THREE.Vector3(it.x, this.groundY(it.x, it.z), it.z), q.setFromEuler(e.set((rnd() - 0.5) * 0.3, rnd() * 6, (rnd() - 0.5) * 0.3)), new THREE.Vector3(it.s, it.s * (0.8 + rnd() * 0.5), it.s));
       si.setMatrixAt(i, M); ci.setMatrixAt(i, M);
-      c.setHSL(it.hue < 0.55 ? 0.5 + it.hue * 0.06 : 0.78 + (it.hue - 0.55) * 0.1, 0.85, 0.42); ci.setColorAt(i, c);
+      c.setHSL(it.z < -168 ? 0.78 + it.hue * 0.06 : it.hue < 0.55 ? 0.5 + it.hue * 0.06 : 0.78 + (it.hue - 0.55) * 0.1, 0.85, 0.42); ci.setColorAt(i, c);
       if (it.s > 1.2) this.obstacles.push({ x: it.x, z: it.z, r: 0.15 * it.s + 0.2 });
     });
     si.castShadow = ci.castShadow = true; si.userData.noHF = ci.userData.noHF = true; this.scene.add(si); this.scene.add(ci);
@@ -497,10 +507,26 @@ export class Elderwood {
 
   update(dt, center) {
     this.time += dt; const t = this.time; this.windT.value += dt;
+    // the mood follows how deep you are
+    if (center) {
+      const want = THREE.MathUtils.smoothstep(-center.z, 35, 175); this.dusk += (want - this.dusk) * Math.min(1, dt * 0.6);
+      const k = this.dusk, A = this.MOOD.gold, B = this.MOOD.dusk;
+      this.sun.color.copy(A.sun).lerp(B.sun, k); this.sun.intensity = A.sunI + (B.sunI - A.sunI) * k;
+      this.hemi.color.copy(A.sky).lerp(B.sky, k); this.hemi.groundColor.copy(A.gnd).lerp(B.gnd, k); this.hemi.intensity = A.hemiI + (B.hemiI - A.hemiI) * k;
+      this.scene.fog.color.copy(A.fog).lerp(B.fog, k); this.scene.fog.density = A.fogD + (B.fogD - A.fogD) * k;
+      this.skyMat.uniforms.uHaze.value.copy(this.scene.fog.color); this.skyMat.uniforms.uTop.value.copy(A.top).lerp(B.top, k);
+      this.shaftMat.color.copy(A.shaft).lerp(B.shaft, k);
+      const U = this.fxU; U.uT.value = t; U.uDusk.value = k; U.uP.value.copy(center); U.uPx.value = (window.devicePixelRatio || 1) * innerHeight / 800 * 0.6;
+      this.mushU.value = 1.2 + k * 1.8;
+      updateSpirits(this, dt, center);
+      if (this.runeMat) this.runeMat.opacity = 0.75 + 0.25 * Math.sin(t * 1.3);
+      if (this.runeTrunkMat) this.runeTrunkMat.opacity = (0.55 + 0.3 * Math.sin(t * 0.9)) * (0.6 + k * 0.6);
+      if (this.floorRuneMat) this.floorRuneMat.opacity = (0.4 + 0.25 * Math.sin(t * 1.1)) * (0.7 + k * 0.5);
+    }
     this.waterMat.uniforms.uT.value = t; this.lifeU.uT.value = t; this.leafU.uT.value = t;
     const px = (window.devicePixelRatio || 1) * innerHeight / 800 * 0.6; this.lifeU.uPx.value = px; this.leafU.uPx.value = px;
     if (center) this.leafU.uC.value.set(center.x, 0, center.z);
-    this.shaftMat.opacity = 0.14 + Math.sin(t * 0.3) * 0.03;
+    this.shaftMat.opacity = (0.2 + Math.sin(t * 0.3) * 0.04) * (1 - this.dusk * 0.5);
     this.heartLight.intensity = 22 * (0.85 + Math.sin(t * 1.3) * 0.15);
     if (this.fogGate.visible) { this.fogGate.material.uniforms.t.value = t; const u = this.fogGate.material.uniforms.op; u.value = Math.min(1, u.value + dt); }
     for (const f of this.flames) if (f.lit) {
