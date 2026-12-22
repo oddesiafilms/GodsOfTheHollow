@@ -68,7 +68,11 @@ export class Player {
 
   get guarding() { return this.state === 'guard'; }
   get airborne() { return this.y > 0.02 || this.vy > 0; }
-  spend(n) { this.st -= n; this.lastStUse = this.time; }
+  spend(n) {
+    this.st -= n; this.lastStUse = this.time;
+    // run dry and he gasps for breath (not more than once every few seconds)
+    if (this.st < this.maxSt * 0.12 && this.time - (this._gasp ?? -99) > 6) { this._gasp = this.time; sfx.breathless(); }
+  }
   canAct() { return this.st > 0; }
 
   setState(s, clip = null, opts = {}) {

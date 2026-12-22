@@ -21,7 +21,7 @@ export function initAudio() {
 
 // Recorded sounds (shared with the Erde Rhelm game). Each falls back to the synthesized version until it has loaded.
 const SAMPLE_FILES = Object.fromEntries(['block', 'parry', 'swing', 'swing_heavy', 'hit_flesh', 'hit_slice1', 'hit_slice2', 'heavy_hit', 'hit_armor', 'dodge',
-  'hurt1', 'hurt2', 'death', 'felled', 'great_felled', 'wind', 'unsheath', 'walk_grass', 'run_grass'].map(k => [k, `assets/sfx/${k}.mp3`]));
+  'hurt1', 'hurt2', 'death', 'felled', 'great_felled', 'wind', 'unsheath', 'walk_grass', 'run_grass', 'breath_m', 'levelup'].map(k => [k, `assets/sfx/${k}.mp3`]));
 const SAMPLES = {};
 function loadSamples() {
   for (const [k, url] of Object.entries(SAMPLE_FILES))
@@ -172,6 +172,8 @@ export const sfx = {
     o.connect(vca); vca.connect(lp); lp.connect(g); g.connect(master); o.start(t); am.start(t); o.stop(t + dur + 0.05); am.stop(t + dur + 0.05);
     noise(dur * 0.7, { type: 'bandpass', f0: deep ? 300 : 1200, f1: deep ? 160 : 700, q: 1.5, gain: (deep ? 0.12 : 0.06) * near, attack: 0.03 });
   },
+  breathless() { sample('breath_m', { gain: 0.5, vary: 0.03 }); },
+  reward() { sample('levelup', { gain: 0.55, vary: 0 }); },
   felled(great) { sample(great ? 'great_felled' : 'felled', { gain: 0.8, vary: 0 }); },
   unsheath() { sample('unsheath', { gain: 0.6 }); },
   thud() { noise(0.28, { type: 'lowpass', f0: 380, f1: 55, gain: 0.55, attack: 0.004 }); },

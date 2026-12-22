@@ -377,7 +377,7 @@ class Game {
     // the opening: stand up, then Wenna speaks
     if (this.introWake > 0) {
       this.introWake -= dt;
-      if (this.introWake <= 0.6 && !this._stood) { this._stood = true; this.player.anim.play(CLIPS.getUp, { blend: 0.2, speed: 0.8 }); }
+      if (this.introWake <= 0.6 && !this._stood) { this._stood = true; this.player.anim.play(CLIPS.getUp, { blend: 0.2, speed: 0.8 }); setTimeout(() => sfx.unsheath(), 1300); }
       if (this.introWake <= 0) this.story.talk(LINES.opening, () => { setObjective('Cross the Causeway of Ash and reach the capital'); this.hint('move'); });
     }
     this.story.update(dt, inp);
