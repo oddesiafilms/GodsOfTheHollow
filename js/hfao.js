@@ -82,6 +82,12 @@ C.clearcoat_normal_fragment_begin = `
   }
 #endif
 ` + C.clearcoat_normal_fragment_begin;
+// characters get a soft rim of sky light on their silhouettes so they read against the dim, busy world
+C.emissivemap_fragment += `
+#if defined(USE_SKINNING) && defined(STANDARD)
+  { float rimF = pow(1. - clamp(dot(normalize(normal), normalize(vViewPosition)), 0., 1.), 3.2);
+    totalEmissiveRadiance += vec3(.62, .58, .54) * rimF * .2 * (.35 + diffuseColor.rgb); }
+#endif`;
 // leaves, grass and cloth melt away when the camera pushes into them, instead of filling the screen
 C.alphatest_fragment = `
 #if defined(USE_ALPHATEST) && defined(USE_HFAO)
