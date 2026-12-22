@@ -42,7 +42,7 @@ export class Enemy {
   // closest point of the body to p: long bodies (bodyHalf = half their length) are a line from tail to chest
   // find where the blade actually meets the body (a ray from the attacker's side into the scanned mesh) and open the wound there
   wound(p, dir, weight, stab) {
-    if (!this.wounds) return;
+    if (!this.wounds || this.molten) return;   // the slag beast shows no cuts: its seams already glow
     const model = this.rig.skin?.model || this.rig.model;
     const rc = (Enemy._rc ||= new THREE.Raycaster()); rc.far = 2.5;
     let at = null;
@@ -302,7 +302,7 @@ export class Enemy {
         this.poured = true;
         const c = (this.rig.J.chest || this.rig.J.mid || this.rig.J.hips || this.root).getWorldPosition(new THREE.Vector3());
         G.fx.ashBurst(c.clone().setY(0.15), 14, new THREE.Color(0.36, 0.33, 0.3), 1.6); sfx.thud?.();
-        G.blood.pool(c.x, c.z, (this.rig.isCreature ? 1.1 : 1.5) + Math.random() * 0.5);
+        if (!this.molten) G.blood.pool(c.x, c.z, (this.rig.isCreature ? 1.1 : 1.5) + Math.random() * 0.5); else G.fx.emberRise(c, 30);
       }
       // lie where they fell, then burn away to ash from creeping ember edges
       const keep = G.enemies.filter(x => x.state === 'dead').length > 6 ? 8 : 20;
@@ -451,7 +451,7 @@ const SLAG_HOT = new THREE.Color(1, 0.45, 0.1);
 export class Gorgemaw extends Enemy {
   constructor(game, spawn) {
     super(game, spawn);
-    this.isMini = true; this.launchable = false;
+    this.isMini = true; this.launchable = false; this.molten = true;
     this.maxHp = 760; this.maxPost = 170; this.postRegen = 9; this.runSpeed = 5.4; this.speedMul = 1; this.radius = 1.15; this.bodyHalf = 1.7;
     this.name = 'Gorgemaw'; this.title = 'Risen from the Ember River';
     this.swingWeight = 2.4; this.hurtClip = 'hurt'; this.brokenClip = 'stagger'; this.deathClip = 'death';

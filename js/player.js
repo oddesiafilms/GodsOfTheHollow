@@ -395,9 +395,13 @@ export class Player {
         // blood: thrown along the cut; a stab punches through and sprays out of the far side
         const stab = a.clip === 'thrust';
         const sd = stab ? dir.clone() : new THREE.Vector3(dir.x + Math.cos(this.yaw) * 0.8 * (a.name === 'light2' ? -1 : 1), 0, dir.z - Math.sin(this.yaw) * 0.8 * (a.name === 'light2' ? -1 : 1)).normalize();
-        g.blood.spray(stab ? hp.clone().addScaledVector(dir, 0.25) : hp, sd, a.weight * (stab ? 1.3 : 1));
-        if (stab) g.blood.spray(hp.clone().addScaledVector(dir, -0.15), dir.clone().negate(), 0.35);
-        this.bladeBlood.uBlood.value = Math.min(1, this.bladeBlood.uBlood.value + 0.09 * a.weight);
+        if (e.molten) {   // the slag beast bleeds fire: molten sparks and embers, and the blade only blackens a little
+          g.fx.sparkBurst(hp, sd, 22 + a.weight * 8, new THREE.Color(1.4, 0.55, 0.12), 7); g.fx.emberRise(hp, 6); g.fx.flash(hp, 1.4, 0.14, 0xff7a2a);
+        } else {
+          g.blood.spray(stab ? hp.clone().addScaledVector(dir, 0.25) : hp, sd, a.weight * (stab ? 1.3 : 1));
+          if (stab) g.blood.spray(hp.clone().addScaledVector(dir, -0.15), dir.clone().negate(), 0.35);
+          this.bladeBlood.uBlood.value = Math.min(1, this.bladeBlood.uBlood.value + 0.09 * a.weight);
+        }
         e.wound?.(this.trail._tip ? this.trail._tip.clone().lerp(this.trail._base, 0.35) : hp, dir, a.weight, stab);   // where the blade crossed the body
         sfx.hitFlesh(a.weight);
         g.hitstop(0.045 + a.weight * 0.025); g.fx.addShake(0.18 + a.weight * 0.12);
@@ -606,7 +610,9 @@ export class Player {
     if (!this.finDone && this.t >= this.fin.hit) {
       this.finDone = true; const g = this.game;
       sfx.finisher(); g.fx.ashBurst(e.hitPoint(), 30, undefined, 5); g.fx.sparkBurst(e.hitPoint(), null, 16, new THREE.Color(1, 0.55, 0.2), 6);
-      { const fd = new THREE.Vector3(Math.sin(this.yaw), 0, Math.cos(this.yaw)); g.blood.spray(e.hitPoint(), fd, 2.4); g.blood.spray(e.hitPoint(), fd.clone().negate(), 0.8);
+      { const fd = new THREE.Vector3(Math.sin(this.yaw), 0, Math.cos(this.yaw));
+        if (e.molten) { g.fx.sparkBurst(e.hitPoint(), fd, 60, new THREE.Color(1.4, 0.55, 0.12), 9); g.fx.emberRise(e.hitPoint(), 20); }
+        else { g.blood.spray(e.hitPoint(), fd, 2.4); g.blood.spray(e.hitPoint(), fd.clone().negate(), 0.8); }
         this.bladeBlood.uBlood.value = Math.min(1, this.bladeBlood.uBlood.value + 0.3); e.wound?.(e.hitPoint(), fd, 3, true); }
       g.fx.flash(e.hitPoint(), 3, 0.25, 0xffb060); g.hitstop(0.16); g.fx.addShake(0.8); g.slowmo(0.35, 0.5);
       e.finisherHit(this);
