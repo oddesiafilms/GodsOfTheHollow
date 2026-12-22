@@ -725,6 +725,8 @@ export class Warden extends Enemy {
     this.maxHp = 1500; this.maxPost = 260; this.postRegen = 12; this.runSpeed = 4.6; this.speedMul = 1; this.radius = 0.95;
     this.name = 'The Hollow Warden'; this.title = 'Last Captain of the Causeway';
     this.swingWeight = 2.2;
+    // other guardians reuse the Warden's fighting with their own body: spawn.look = { skin, scale, height, name, title, hp, reach }
+    const L = this.look = spawn.look || null;
     const A = this.attacks = {
       cleave: { clip: 'light1', wind: 0.26, speed: 0.78, active: [0.15, 0.26], dmg: 42, post: 30, range: 4.3, arc: 130, lunge: 2.2, track: 2.4, weight: 2, next: 'back', nextChance: 0.7 },
       back: { clip: 'light2', wind: 0.4, speed: 0.78, active: [0.14, 0.25], dmg: 40, post: 28, range: 4.3, arc: 130, lunge: 1.6, track: 2.0, weight: 2, next: 'slam', nextChance: 0.45 },
@@ -739,9 +741,17 @@ export class Warden extends Enemy {
       c3: { clip: 'light1', wind: 0.4, speed: 0.85, active: [0.15, 0.26], dmg: 40, post: 28, range: 4.3, arc: 130, lunge: 1.6, track: 2.2, weight: 2, next: 'c4' },
       c4: { clip: 'light4', wind: 0.32, speed: 0.75, active: [0.26, 0.4], dmg: 48, post: 36, range: 5.8, arc: 30, lunge: 4.2, track: 2.4, weight: 2.3, final: true },
     };
-    const rig = buildHumanoid({ scale: 1.75, bulk: 1.25, armor: 0x47413c, cloth: 0x2a1c17, under: 0x1c1512, trim: 0x8a6a34, helm: 'warden', weapon: 'greatsword', eyes: 0xff8a3a, capeColor: 0x3a1410 });
+    if (L) {
+      this.name = L.name; this.title = L.title; this.maxHp = L.hp || this.maxHp; this.radius = L.radius || this.radius; this.runSpeed = L.speed || this.runSpeed;
+      for (const a of Object.values(A)) { if (a.range) a.range *= L.reach; if (a.lunge) a.lunge *= L.reach; if (a.shock) a.shock *= L.reach; }
+    }
+    const rig = buildHumanoid({ scale: L ? L.scale : 1.75, bulk: 1.25, armor: 0x47413c, cloth: 0x2a1c17, under: 0x1c1512, trim: 0x8a6a34, helm: 'warden', weapon: 'greatsword', eyes: 0xff8a3a, capeColor: 0x3a1410 });
+    if (L) {   // its own body: the blade stays as the unseen line of the claws (it carries the swing trail)
+      dressRig(rig, L.skin, { height: L.height, yaw: L.yaw ?? -Math.PI / 2 });
+      rig.weapon.traverse(o => { if (o.isMesh) o.visible = false; });
+    }
     // the scanned undead sergeant, grown to the Warden's size, its rusted plate blackened by the fires he has stood in
-    if (dressRig(rig, SKINS.undead_sergeant ? 'undead_sergeant' : 'undead_footman', { height: 1.8 * 1.75, yaw: -Math.PI / 2 })) {
+    else if (dressRig(rig, SKINS.undead_sergeant ? 'undead_sergeant' : 'undead_footman', { height: 1.8 * 1.75, yaw: -Math.PI / 2 })) {
       rig.skin.model.traverse(o => {
         if (!o.isMesh || !o.material) return;
         const m = o.material = o.material.clone();
@@ -762,8 +772,9 @@ export class Warden extends Enemy {
       }
     }
     this.init(rig, CLIPS);
-    this.stance = P.ready; this.reachBonus = 1.25;
-    this.bladeBlood = game.blood.coatBlade(rig.weapon);
+    this.stance = P.ready; this.reachBonus = L ? 1.25 * L.reach : 1.25;
+    this.bladeBlood = L ? null : game.blood.coatBlade(rig.weapon);
+    if (L && L.trail) this.trail.mat.uniforms.color.value.set(L.trail);
   }
   reset() { super.reset(); if (this._eyesHot && this.eyes) { for (const ey of this.eyes) { ey.material.color.setRGB(3.2, 1.1, 0.25); ey.scale.multiplyScalar(1 / 1.3); } this._eyesHot = false; } this.phase2 = false; this.speedMul = 1; this.baseGlow = new THREE.Color(0, 0, 0); this.state = 'dormant'; this.sinceRest = 0; this.chain = 0; this.dormantPose(); }
   dormantPose() { this.anim.apply(P.kneel); }
@@ -845,7 +856,7 @@ export class Warden extends Enemy {
     const w = this.rig.weapon;
     w.traverse(o => { if (o.isMesh && o.material.metalness > 0.85) { if (!o.material.userData.own) o.material = o.material.clone(); o.material.emissive = new THREE.Color(1, 0.35, 0.05); o.material.emissiveIntensity = 1.6; } });
     this.glowMats = null; this.setGlow(false);
-    this.trail.mat.uniforms.color.value.set(0xff6a20);
+    this.trail.mat.uniforms.color.value.set(this.look?.trail2 ?? 0xff6a20);
   }
 }
 

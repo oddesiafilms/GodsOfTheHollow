@@ -11,7 +11,7 @@ import { World } from './world.js';
 // kind picks the moving glimpse drawn inside the portal (see GLIMPSE)
 export const WORLDS = [
   { id: 'causeway', name: 'The Causeway of Ash', shard: 'Ember Shard', color: [1.0, 0.45, 0.15], kind: 5, open: true },
-  { id: 'elderwood', name: 'The Elderwood', shard: 'Verdant Shard', color: [0.45, 1.0, 0.4], kind: 2, open: false },
+  { id: 'elderwood', name: 'The Elderwood', shard: 'Verdant Shard', color: [0.45, 1.0, 0.4], kind: 2, open: true },
   { id: 'frostmere', name: 'Frostmere', shard: 'Rime Shard', color: [0.6, 0.85, 1.0], kind: 1, open: false },
   { id: 'drowned', name: 'The Drowned Reach', shard: 'Tide Shard', color: [0.2, 0.85, 0.9], kind: 0, open: false },
   { id: 'lantern', name: 'Lantern Bloom', shard: 'Bloom Shard', color: [1.0, 0.5, 0.75], kind: 4, open: false },
