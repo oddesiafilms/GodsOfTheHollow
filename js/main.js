@@ -140,16 +140,21 @@ class Game {
     this.composer.addPass(this.grade);
     // contrast-adaptive sharpening: crisps edges and texture without halos, the last step before the screen
     this.sharpen = new ShaderPass({
-      uniforms: { tDiffuse: { value: null }, uPx: { value: new THREE.Vector2(1 / 1280, 1 / 800) }, uSharp: { value: 0.7 } },
+      uniforms: { tDiffuse: { value: null }, uPx: { value: new THREE.Vector2(1 / 1280, 1 / 800) }, uSharp: { value: 0.7 }, uT: { value: 0 }, uGrain: { value: 0.022 } },
       vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
-      fragmentShader: `uniform sampler2D tDiffuse; uniform vec2 uPx; uniform float uSharp; varying vec2 vUv;
+      fragmentShader: `uniform sampler2D tDiffuse; uniform vec2 uPx; uniform float uSharp, uT, uGrain; varying vec2 vUv;
+        float gh(vec2 p){ p = fract(p * vec2(443.897, 441.423)); p += dot(p, p.yx + 19.19); return fract((p.x + p.y) * p.x); }
         void main(){
           vec3 a = texture2D(tDiffuse, vUv + vec2(0., -uPx.y)).rgb, b = texture2D(tDiffuse, vUv + vec2(-uPx.x, 0.)).rgb, c = texture2D(tDiffuse, vUv).rgb,
                d = texture2D(tDiffuse, vUv + vec2(uPx.x, 0.)).rgb, e = texture2D(tDiffuse, vUv + vec2(0., uPx.y)).rgb;
           vec3 mn = min(min(min(a, b), min(d, e)), c), mx = max(max(max(a, b), max(d, e)), c);
           vec3 amp = sqrt(clamp(min(mn, 1. - mx) / max(mx, vec3(1e-4)), 0., 1.));
           vec3 w = amp * (-1. / mix(8., 4.5, uSharp));
-          gl_FragColor = vec4(clamp((c + (a + b + d + e) * w) / (1. + 4. * w), 0., 1.), 1.); }` });
+          vec3 o = clamp((c + (a + b + d + e) * w) / (1. + 4. * w), 0., 1.);
+          // fine film grain, strongest in the mid-tones, fresh every frame (also breaks up banding in the haze)
+          float l = dot(o, vec3(.3, .59, .11)), gr = gh(vUv / uPx + fract(uT * 7.3) * vec2(97., 57.)) - .5;
+          o += gr * uGrain * (1. - abs(l - .45) * 1.4);
+          gl_FragColor = vec4(clamp(o, 0., 1.), 1.); }` });
     this.composer.addPass(this.sharpen);
     // the look, tuned against real overcast photos with clear air fixed (tools/tune.py)
     this.setLook({"exposure": 1.1125, "contrast": 0.98, "saturation": 0.87, "hemi": 1.55, "sun": 2.8, "bright": 0.0325, "env": 0.5125, "fogDensity": 0.0047, "haze": 0.3, "mist": 0.18, "shafts": 0.0, "fogL": 1.0, "skyExp": 1.05});
@@ -540,7 +545,7 @@ class Game {
     if (p.gain) g.uGain.value.set(...p.gain); if (p.lift) g.uLift.value.set(...p.lift); if (p.vignette != null) g.uVig.value = p.vignette;
     this.look = { ...(this.look || {}), ...p };
   }
-  render() { if (this.quality === 'high') this.composer.render(); else this.renderer.render(this.scene, this.camera); }
+  render() { if (this.sharpen) this.sharpen.uniforms.uT.value = performance.now() / 1000; if (this.quality === 'high') this.composer.render(); else this.renderer.render(this.scene, this.camera); }
 }
 
 Promise.all([loadTerrainData(), loadKit(), loadScans(), loadChars(), loadSkins(), loadCreatures({ hound: 'assets/chars/ash_hound.glb', gorgemaw: 'assets/chars/gorgemaw.glb' })]).then(() => { try { new Game(); }
