@@ -564,7 +564,7 @@ export class World {
     this.braziers = [];
     for (const [x, z] of [[-10, -108], [10, -108], [-12, -132], [12, -132]]) {
       placeBrazier(this.scene, [{ x, y: 0, z, ry: x }]);
-      this.braziers.push(this.makeFlame(x, 1.5, z, 0.8, false));
+      this.braziers.push(this.makeFlame(x, 1.33, z, 0.8, false));
       this.obstacles.push({ x, z, r: 0.7 });
     }
     this.plazaLitter(P, r);
@@ -883,7 +883,7 @@ export class World {
     this.shrineObjs = [];
     for (const s of LAYOUT.shrines) {
       placeBrazier(this.scene, [{ x: s.x, y: s.id === 'start' ? Math.max(0, heightAt(s.x, s.z)) - 0.05 : 0, z: s.z, ry: 0.3 }]);
-      const flame = this.makeFlame(s.x, (s.id === 'start' ? Math.max(0, heightAt(s.x, s.z)) : 0) + 1.5, s.z, 0.7, s.id === 'start');
+      const flame = this.makeFlame(s.x, (s.id === 'start' ? Math.max(0, heightAt(s.x, s.z)) : 0) + 1.33, s.z, 0.7, s.id === 'start');
       this.obstacles.push({ x: s.x, z: s.z, r: 0.8 });
       this.shrineObjs.push({ ...s, flame, lit: s.id === 'start' });
     }
