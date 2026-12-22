@@ -5,7 +5,7 @@ import { enableWounds } from './wounds.js';
 import { buildHumanoid, buildHound, Animator, mat } from './rig.js';
 import { CLIPS, HOUND_CLIPS, P, humanoidLoco, houndLoco, gaitRate } from './anims.js';
 import { RULES, yawTo, angleDiff, turnToward, flatDist, inArc, facingAttacker } from './combat.js';
-import { sfx } from './audio.js';
+import { sfx, playMusic, stopMusic } from './audio.js';
 import { CREATURES, buildCreatureRig, CHOUND_CLIPS, hound2Loco, gorgeLoco, GORGE_CLIPS, GORGE_POSES } from './creature.js';
 
 const RED = new THREE.Color(1, 0.15, 0.08);
@@ -510,7 +510,7 @@ export class Gorgemaw extends Enemy {
     if (this.engaged) return;
     this.engaged = true; this.aggro = true; this.game.mini = this;
     this.setState('intro', 'intro', { blend: 0.2 }); this.yaw = yawTo(this.pos, this.player.pos);
-    const G = this.game; sfx.bossRoar(); setTimeout(() => G.fx.addShake(0.7), 1000);
+    const G = this.game; sfx.bossRoar(); setTimeout(() => G.fx.addShake(0.7), 1000); playMusic('music_battle', 0.4);
     G.hud.big(this.name.toUpperCase(), this.title, '', 3);
   }
   stBroken(dt) {
@@ -623,7 +623,7 @@ export class Gorgemaw extends Enemy {
   }
   die() {
     super.die();
-    if (this.rig.heart) this.rig.heart.value = 0;
+    if (this.rig.heart) this.rig.heart.value = 0; stopMusic(3);
     const G = this.game; G.fx.flash(this.hitPoint(), 5, 0.5, 0xff7a2a); G.fx.addShake(0.8); sfx.bossRoar();
     setTimeout(() => { if (G.mini === this) { G.mini = null; G.hud.big('BEAST FELLED', '', 'gold', 2.6); sfx.felled(false); } }, 1600);
   }
