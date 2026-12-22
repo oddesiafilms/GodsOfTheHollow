@@ -82,6 +82,12 @@ C.clearcoat_normal_fragment_begin = `
   }
 #endif
 ` + C.clearcoat_normal_fragment_begin;
+// leaves, grass and cloth melt away when the camera pushes into them, instead of filling the screen
+C.alphatest_fragment = `
+#if defined(USE_ALPHATEST) && defined(USE_HFAO)
+  diffuseColor.a *= smoothstep(.8, 2.1, length(vHfW - cameraPosition));
+#endif
+` + C.alphatest_fragment;
 C.project_vertex += `
 #ifdef USE_HFAO
   vHfW = transpose(mat3(viewMatrix)) * (mvPosition.xyz - viewMatrix[3].xyz);
