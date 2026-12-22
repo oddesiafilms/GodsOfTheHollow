@@ -630,6 +630,12 @@ export class Gorgemaw extends Enemy {
         this.stAttack(dt); this.anim.update(dt, this.locoBase(dt, 0));
         if (this.cur?.spit && !this.spat && this.anim.t >= this.cur.active[0]) { this.spat = true; this.spitSlag(); }
         if (this.state === 'attack' && this.cur?.name === 'roar' && this.anim.t >= 0.8 && !this.roared) { this.roared = true; sfx.bossRoar(); }
+        // the charge tears up the causeway: dust and grit kicked out behind it, the ground shaking under the player
+        if (this.state === 'attack' && this.cur?.name === 'charge' && this.anim.t >= this.cur.active[0] - 0.05 && this.anim.t <= this.cur.active[1]) {
+          if (Math.random() < 0.7) this.game.fx.ashBurst(this.pos.clone().add(new THREE.Vector3((Math.random() - 0.5) * 2, 0.15, (Math.random() - 0.5) * 2)), 6, undefined, 2.5);
+          this.game.fx.addShake(Math.max(0, 0.35 * (1 - this.distP() / 18)));
+          if (Math.random() < 0.25) sfx.enemyStep('beast', Math.max(0, 1 - this.distP() / 30));
+        }
         break;
       case 'recover':
         this.cool -= dt; this.brake(dt, 5); this.face(dt, 2); this.moveAnim(dt);
