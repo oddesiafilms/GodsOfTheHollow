@@ -55,14 +55,14 @@ export class Blood {
     const pg = new THREE.PlaneGeometry(1, 1); pg.rotateX(-Math.PI / 2);
     this.sVar = new Float32Array(M * 4);         // uv cell x, uv cell y, opacity, wetness
     pg.setAttribute('aVar', new THREE.InstancedBufferAttribute(this.sVar, 4));
-    const mat = new THREE.MeshLambertMaterial({ color: new THREE.Color(0.075, 0.004, 0.003), transparent: true, depthWrite: false, alphaMap: splatSheet(),
+    const mat = new THREE.MeshLambertMaterial({ color: new THREE.Color(0.042, 0.004, 0.003), transparent: true, depthWrite: false, alphaMap: splatSheet(),
       polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
     mat.userData.hf = true;
     mat.onBeforeCompile = (sh) => {
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aVar; varying vec4 vVar;')
         .replace('#include <uv_vertex>', '#include <uv_vertex>\nvVar = aVar;\n#ifdef USE_ALPHAMAP\nvAlphaMapUv = (uv * .5) + aVar.xy * .5;\n#endif');
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec4 vVar;')
-        .replace('#include <alphamap_fragment>', '#include <alphamap_fragment>\ndiffuseColor.a *= vVar.z; diffuseColor.rgb *= mix(.6, 1.15, vVar.w);');
+        .replace('#include <alphamap_fragment>', '#include <alphamap_fragment>\ndiffuseColor.a *= vVar.z; diffuseColor.rgb *= mix(.55, 1.05, vVar.w);');
     };
     mat.customProgramCacheKey = () => 'blood-stain';
     this.stains = new THREE.InstancedMesh(pg, mat, M); this.stains.count = 0; this.stains.frustumCulled = false; this.stains.receiveShadow = true;
