@@ -3,10 +3,12 @@ package com.oddesiafilms.godsofthehollow;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.DownloadManager;
-import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.SharedPreferences;
+import android.database.Cursor;
+import android.os.Environment;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -23,7 +25,6 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.widget.Toast;
 
-import androidx.core.content.FileProvider;
 import androidx.webkit.WebViewAssetLoader;
 import androidx.webkit.WebViewClientCompat;
 
@@ -108,6 +109,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onPause() {
         super.onPause();
+        resumedNow = false;
         if (web != null) {
             web.evaluateJavascript("try{window.game&&game.pause(true);window.__gothAudio&&__gothAudio.suspend();}catch(e){}", null);
             web.onPause();
@@ -117,6 +119,8 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        resumedNow = true;
+        if (pendingInstall != null) { Uri u = pendingInstall; pendingInstall = null; install(u); }
         hideSystemBars();
         if (web != null) {
             web.onResume();
@@ -137,7 +141,6 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
-        try { unregisterReceiver(onDownloaded); } catch (Exception ignored) { }
         if (web != null) web.destroy();
         super.onDestroy();
     }
@@ -167,68 +170,121 @@ public class MainActivity extends Activity {
                 }
                 if (apk == null) return;
                 final String url = apk, notes = rel.optString("name", "A new version");
-                runOnUiThread(() -> askToUpdate(url, notes));
+                final int ver = latest;
+                runOnUiThread(() -> { if (ver == prefs().getInt("ver", 0) && downloadedOk()) offerDownloaded(); else askToUpdate(url, notes, ver); });
             } catch (Exception ignored) {
                 // offline, or GitHub unreachable: just play
             }
         }).start();
     }
 
-    private void askToUpdate(String url, String notes) {
+    private void askToUpdate(String url, String notes, int ver) {
         if (isFinishing()) return;
         new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
                 .setTitle("Update available")
                 .setMessage(notes + " is ready. Download and install it now?")
-                .setPositiveButton("Update", (d, w) -> startDownload(url))
+                .setPositiveButton("Update", (d, w) -> startDownload(url, ver))
                 .setNegativeButton("Later", null)
                 .show();
     }
 
-    private void startDownload(String url) {
+    private int pendingVer;
+    private Uri pendingInstall;
+    private boolean resumedNow;
+    private AlertDialog progress;
+    private final Handler poll = new Handler(Looper.getMainLooper());
+
+    private SharedPreferences prefs() { return getSharedPreferences("updates", MODE_PRIVATE); }
+
+    private void startDownload(String url, int ver) {
         // Android asks once for permission to install updates from this app
         if (!getPackageManager().canRequestPackageInstalls()) {
-            pendingApkUrl = url;
+            pendingApkUrl = url; pendingVer = ver;
             Toast.makeText(this, "Allow Gods of the Hollow to install updates, then press back.", Toast.LENGTH_LONG).show();
             startActivityForResult(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                     Uri.parse("package:" + getPackageName())), 77);
             return;
         }
-        File dir = new File(getExternalFilesDir(null), "updates");
-        dir.mkdirs();
-        File out = new File(dir, "GodsOfTheHollow.apk");
-        if (out.exists()) out.delete();
         DownloadManager dm = (DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE);
+        long old = prefs().getLong("id", -1);
+        if (old >= 0) { try { dm.remove(old); } catch (Exception ignored) { } }
+        // saved in the normal Downloads folder, so it can always be found and tapped there too
+        String name = "GodsOfTheHollow-v" + ver + ".apk";
         DownloadManager.Request req = new DownloadManager.Request(Uri.parse(url))
                 .setTitle("Gods of the Hollow update")
-                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE)
-                .setDestinationUri(Uri.fromFile(out));
+                .setMimeType("application/vnd.android.package-archive")
+                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name);
         downloadId = dm.enqueue(req);
-        IntentFilter f = new IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE);
-        if (Build.VERSION.SDK_INT >= 33) registerReceiver(onDownloaded, f, Context.RECEIVER_EXPORTED);
-        else registerReceiver(onDownloaded, f);
-        Toast.makeText(this, "Downloading the update…", Toast.LENGTH_SHORT).show();
+        prefs().edit().putLong("id", downloadId).putInt("ver", ver).apply();
+        progress = new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+                .setTitle("Downloading the update")
+                .setMessage("Starting…")
+                .setNegativeButton("Hide", null)
+                .show();
+        poll.postDelayed(this::checkDownload, 1000);
+    }
+
+    // watch the download ourselves (more reliable than waiting for the system's broadcast)
+    private void checkDownload() {
+        DownloadManager dm = (DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE);
+        try (Cursor c = dm.query(new DownloadManager.Query().setFilterById(downloadId))) {
+            if (c == null || !c.moveToFirst()) { closeProgress(); return; }
+            int st = c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS));
+            long got = c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR));
+            long tot = c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES));
+            if (st == DownloadManager.STATUS_SUCCESSFUL) { closeProgress(); ready(dm.getUriForDownloadedFile(downloadId)); return; }
+            if (st == DownloadManager.STATUS_FAILED) { closeProgress(); Toast.makeText(this, "The update download failed. Try again later.", Toast.LENGTH_LONG).show(); return; }
+            if (progress != null && progress.isShowing() && tot > 0) progress.setMessage((got * 100 / tot) + "%  ·  " + (got >> 20) + " of " + (tot >> 20) + " MB");
+        } catch (Exception e) { closeProgress(); return; }
+        poll.postDelayed(this::checkDownload, 700);
+    }
+    private void closeProgress() { if (progress != null) { try { progress.dismiss(); } catch (Exception ignored) { } progress = null; } }
+
+    private void ready(Uri uri) {
+        if (uri == null) return;
+        if (resumedNow) install(uri); else pendingInstall = uri;   // Android won't open the installer while we're in the background
+    }
+    private void install(Uri uri) {
+        try {
+            Intent i = new Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(i);
+        } catch (Exception e) {
+            Toast.makeText(this, "Open your Downloads folder and tap GodsOfTheHollow-v" + prefs().getInt("ver", 0) + ".apk to install.", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private boolean downloadedOk() {
+        long id = prefs().getLong("id", -1); if (id < 0) return false;
+        DownloadManager dm = (DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE);
+        try (Cursor c = dm.query(new DownloadManager.Query().setFilterById(id))) {
+            return c != null && c.moveToFirst() && c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)) == DownloadManager.STATUS_SUCCESSFUL;
+        } catch (Exception e) { return false; }
+    }
+
+    // an update that finished downloading earlier (say, while the app was closed): offer to install it
+    private void offerDownloaded() {
+        long id = prefs().getLong("id", -1); int ver = prefs().getInt("ver", 0);
+        if (id < 0 || ver <= BuildConfig.VERSION_CODE) return;
+        DownloadManager dm = (DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE);
+        try (Cursor c = dm.query(new DownloadManager.Query().setFilterById(id))) {
+            if (c == null || !c.moveToFirst() || c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)) != DownloadManager.STATUS_SUCCESSFUL) return;
+        } catch (Exception e) { return; }
+        final Uri uri = dm.getUriForDownloadedFile(id);
+        new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+                .setTitle("Update downloaded")
+                .setMessage("Version " + ver + " is downloaded. Install it now?")
+                .setPositiveButton("Install", (d, w) -> install(uri))
+                .setNegativeButton("Later", null)
+                .show();
     }
 
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode == 77 && pendingApkUrl != null && getPackageManager().canRequestPackageInstalls()) {
-            String u = pendingApkUrl; pendingApkUrl = null; startDownload(u);
+            String u = pendingApkUrl; pendingApkUrl = null; startDownload(u, pendingVer);
         }
     }
-
-    private final BroadcastReceiver onDownloaded = new BroadcastReceiver() {
-        @Override
-        public void onReceive(Context ctx, Intent intent) {
-            long id = intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1);
-            if (id != downloadId) return;
-            File apk = new File(new File(getExternalFilesDir(null), "updates"), "GodsOfTheHollow.apk");
-            if (!apk.exists()) return;
-            Uri uri = FileProvider.getUriForFile(MainActivity.this, getPackageName() + ".files", apk);
-            Intent install = new Intent(Intent.ACTION_VIEW)
-                    .setDataAndType(uri, "application/vnd.android.package-archive")
-                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
-            startActivity(install);
-        }
-    };
 }
