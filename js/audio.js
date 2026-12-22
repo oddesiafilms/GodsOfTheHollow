@@ -212,6 +212,21 @@ export function setWind(gust) {   // swell the wind with the gusts that bend the
   ambience.g.gain.setTargetAtTime(0.04 + gust * 0.07, ctx.currentTime, 0.6);
 }
 
+// a fire crackling nearby: a soft roar of breath and the odd sharp pop of resin, louder the closer you stand
+let fire = null;
+export function setFire(near) {
+  if (!ctx || !noiseBuf) return;
+  if (!fire) {
+    const src = ctx.createBufferSource(); src.buffer = noiseBuf; src.loop = true; src.playbackRate.value = 0.6;
+    const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 700; f.Q.value = 0.5;
+    const g = ctx.createGain(); g.gain.value = 0; src.connect(f); f.connect(g); g.connect(master); src.start();
+    fire = { g, near: 0 };
+  }
+  fire.near = near;
+  fire.g.gain.setTargetAtTime(near * 0.09, ctx.currentTime, 0.4);
+  if (near > 0.05 && Math.random() < near * 0.12) noise(0.015 + Math.random() * 0.02, { type: 'highpass', f0: 2500 + Math.random() * 3000, f1: 1800, gain: (0.08 + Math.random() * 0.18) * near, attack: 0.001 });
+}
+
 // a great bell somewhere in the capital, far off and muffled, every minute or so
 let bellT = 25;
 export function ambientTick(dt, calm = 1) {

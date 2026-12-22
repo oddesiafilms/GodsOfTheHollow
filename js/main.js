@@ -27,7 +27,7 @@ import { Tokens, DIFFICULTY, yawTo, flatDist, angleDiff } from './combat.js';
 import { HUD } from './hud.js';
 import { CLIPS } from './anims.js';
 import { LINES } from './story.js';
-import { initAudio, sfx, setTension, setRiver, setWind, playMusic, stopMusic, ambientTick } from './audio.js';
+import { initAudio, sfx, setTension, setRiver, setWind, playMusic, stopMusic, ambientTick, setFire } from './audio.js';
 import { LAYOUT as _L } from './world.js';
 import { UI, store } from './ui.js';
 import { Story, setObjective } from './story.js';
@@ -389,7 +389,8 @@ class Game {
     this.updateTriggers(dt, inp);
     this.world.update(sim, this.player.pos);
     { const p = this.player.pos, d = Math.abs(p.z - _L.riverZ(p.x)); setRiver(Math.max(0, 1 - Math.max(0, d - 3) / 18));
-      const T = this.world.windT ? this.world.windT.value : 0; setWind(Math.max(0, Math.sin(T * 1.3 + p.x * .08 + p.z * .05))); ambientTick(dt, this.bossActive || (this.mini && this.mini.alive && this.mini.engaged) ? 0 : 1); }
+      const T = this.world.windT ? this.world.windT.value : 0; setWind(Math.max(0, Math.sin(T * 1.3 + p.x * .08 + p.z * .05))); ambientTick(dt, this.bossActive || (this.mini && this.mini.alive && this.mini.engaged) ? 0 : 1);
+      let fd = 99; for (const f of this.world.flames) if (f.lit !== false && f.grp.visible) fd = Math.min(fd, f.grp.position.distanceTo(p)); setFire(Math.max(0, 1 - fd / 9) ** 1.5); }
     this.world.followShadow(this.player.pos);
     this.fx.update(sim); this.blood.update(sim);
     this.updateCamera(dt, inp);
