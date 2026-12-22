@@ -8,7 +8,7 @@ import * as THREE from 'three';
 export const HF = { tHF: { value: null }, uHF: { value: new THREE.Vector4() }, uHFk: { value: 1 }, tDet: { value: null } };
 // fine grain and pitting from a real rock photo, shown up close on every world surface
 {
-  const t = new THREE.TextureLoader().load('assets/tex/detail_rock.png');
+  const t = new THREE.TextureLoader().load('assets/tex/detail_rock.jpg');
   t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; t.colorSpace = THREE.NoColorSpace; HF.tDet.value = t;
 }
 
