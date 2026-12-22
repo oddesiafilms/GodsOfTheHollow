@@ -88,6 +88,9 @@ export class Enemy {
     }
     this.game.world.clamp(this.pos, this.radius);
     this.root.position.set(this.pos.x, this.y, this.pos.z); this.root.rotation.y = this.yaw;
+    // far beyond the haze: skip drawing (and shadow-casting) the whole body
+    const cam = this.game.camera.position, far = (this.pos.x - cam.x) ** 2 + (this.pos.z - cam.z) ** 2 > 85 * 85;
+    if (this.root.visible === far) this.root.visible = !far;
     if (this.trail && this.rig.weapon) {
       this.trail._base = this.rig.weapon.userData.base.getWorldPosition(this.trail._base || new THREE.Vector3());
       this.trail._tip = this.rig.weapon.userData.tip.getWorldPosition(this.trail._tip || new THREE.Vector3());
