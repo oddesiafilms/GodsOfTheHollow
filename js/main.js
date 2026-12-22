@@ -449,6 +449,12 @@ class Game {
     this.tokens.clear();
     for (const e of this.enemies) if (e !== this.boss) e.reset();
     this.fx.emberRise(p.pos, 30);
+    // kneel before the flame for a breath, then rise
+    if (p.alive && p.state === 'move') {
+      p.yaw = Math.atan2(s.x - p.pos.x, s.z - p.pos.z); p.vel.set(0, 0, 0);
+      p.setState('cutscene'); p.anim.play(CLIPS.restKneel, { blend: 0.2 });
+      setTimeout(() => { if (p.state === 'cutscene' && !this.bossActive) { p.setState('move'); p.anim.stop(0.3); } }, 2100);
+    }
   }
 
   beginBoss() {

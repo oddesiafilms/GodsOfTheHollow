@@ -84,6 +84,8 @@ export const CLIPS = {
   blockHit: c(0.3, [[0, P.parryFlick], [0.3, P.block]]),
   roll: c(0.55, [[0, P.tuck], [0.55, P.tuck]], { full: true }),
   hurt: c(0.4, [[0, P.hurt], [0.4, R]]),
+  // kneeling before a shrine's flame
+  restKneel: c(2.2, [[0, R], [0.5, P.kneel], [1.7, P.kneel], [2.2, R]], { full: true }),
   // reactions that follow the blow: spun by a side cut, doubled over by a stab, rocked back by a heavy hit
   hurtA: c(0.5, [[0, P.hurtA], [0.12, P.hurtA], [0.5, R]]),
   hurtB: c(0.5, [[0, P.hurtB], [0.12, P.hurtB], [0.5, R]]),
