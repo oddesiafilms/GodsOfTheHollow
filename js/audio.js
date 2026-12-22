@@ -21,7 +21,7 @@ export function initAudio() {
 
 // Recorded sounds (shared with the Erde Rhelm game). Each falls back to the synthesized version until it has loaded.
 const SAMPLE_FILES = Object.fromEntries(['block', 'parry', 'swing', 'swing_heavy', 'hit_flesh', 'hit_slice1', 'hit_slice2', 'heavy_hit', 'hit_armor', 'dodge',
-  'hurt1', 'hurt2', 'death', 'felled', 'great_felled', 'wind', 'unsheath'].map(k => [k, `assets/sfx/${k}.mp3`]));
+  'hurt1', 'hurt2', 'death', 'felled', 'great_felled', 'wind', 'unsheath', 'walk_grass', 'run_grass'].map(k => [k, `assets/sfx/${k}.mp3`]));
 const SAMPLES = {};
 function loadSamples() {
   for (const [k, url] of Object.entries(SAMPLE_FILES))
@@ -52,6 +52,17 @@ export function stopMusic(fade = 2) {
   setTimeout(() => { m.el.pause(); m.el.src = ''; }, fade * 1000 + 200);
 }
 const pick = (...k) => k[Math.floor(Math.random() * k.length)];
+// single footfalls cut from the walk and run recordings, muffled a little so they sit on stone and ash
+const STEPS = { walk_grass: [[0.17, 0.42], [0.8, 0.28]], run_grass: [[0.14, 0.22], [0.41, 0.22], [0.67, 0.22], [0.93, 0.22], [1.19, 0.2], [1.38, 0.22], [1.72, 0.2]] };
+function footfall(run, gain) {
+  const name = run ? 'run_grass' : 'walk_grass', buf = SAMPLES[name]; if (!ctx || !buf) return false;
+  const [off, dur] = pick(...STEPS[name]);
+  const src = ctx.createBufferSource(); src.buffer = buf; src.playbackRate.value = 0.88 + Math.random() * 0.14;
+  const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 2600;
+  const g = ctx.createGain(), t = ctx.currentTime; g.gain.setValueAtTime(gain * (run ? 2.2 : 1) * (0.8 + Math.random() * 0.4), t); g.gain.setTargetAtTime(0, t + dur * 0.7, 0.03);
+  src.connect(f); f.connect(g); g.connect(master); src.start(t, off, dur + 0.05);
+  return true;
+}
 // play a recording with a little pitch and level variety so repeats never sound identical
 function sample(name, { gain = 1, rate = 1, vary = 0.08, when = 0 } = {}) {
   if (!ctx || !SAMPLES[name]) return false;
@@ -122,7 +133,7 @@ export const sfx = {
   telegraph() { tone(300, 0.35, { type: 'sawtooth', gain: 0.07, slide: 1.8 }); tone(310, 0.35, { type: 'sawtooth', gain: 0.07, slide: 1.8 }); },
   flame() { noise(0.9, { type: 'lowpass', f0: 400, f1: 4000, gain: 0.55, attack: 0.05 }); tone(70, 0.9, { gain: 0.5, slide: 0.6 }); },
   heal() { [523, 659, 784].forEach((f, i) => tone(f, 0.6, { gain: 0.08, when: i * 0.08 })); },
-  step(heavy = false) { noise(0.08, { type: 'lowpass', f0: heavy ? 300 : 600, f1: 100, gain: heavy ? 0.5 : 0.12 }); },
+  step(heavy = false, sp = 0) { if (!heavy && footfall(sp > 3.6, 0.55)) { noise(0.06, { type: 'lowpass', f0: 260, f1: 90, gain: 0.08 }); return; } noise(0.08, { type: 'lowpass', f0: heavy ? 300 : 600, f1: 100, gain: heavy ? 0.5 : 0.12 }); },
   slam() { tone(45, 1.0, { gain: 0.7, slide: 0.6 }); noise(0.8, { type: 'lowpass', f0: 1500, f1: 60, gain: 0.7 }); },
   bossRoar() { tone(70, 1.6, { type: 'sawtooth', gain: 0.15, slide: 0.7, attack: 0.2 }); noise(1.6, { type: 'bandpass', f0: 300, f1: 120, q: 3, gain: 0.4, attack: 0.2 }); },
   shrine() { [392, 494, 587, 784].forEach((f, i) => tone(f, 1.4, { gain: 0.07, when: i * 0.12, attack: 0.05 })); },

@@ -182,7 +182,7 @@ export class Player {
     } else if (face && sp > 0.3) this.yaw = turnToward(this.yaw, Math.atan2(this.vel.x, this.vel.z), dt * 13);
     const s01 = Math.min(1, sp / RUN);
     this.phase += dt * gaitRate(sp, RUN);
-    if (sp > 1 && Math.floor(this.phase / Math.PI) !== this.lastStepPhase) { this.lastStepPhase = Math.floor(this.phase / Math.PI); sfx.step(); }
+    if (sp > 1 && Math.floor(this.phase / Math.PI) !== this.lastStepPhase) { this.lastStepPhase = Math.floor(this.phase / Math.PI); sfx.step(false, sp); }
     const stance = this.state === 'guard' ? P.block : P.ready;
     this.locoPose = humanoidLoco(this.phase, s01, stance, strafeDir, this.time);
     // body language: lean into a start, rock back on a stop, bank into turns
