@@ -100,9 +100,18 @@ export class Enemy {
 
   // ---------- movement helpers ----------
   locoBase(dt, speed01) { return humanoidLoco(this.phase, speed01, this.stance || P.ready, null, this.time); }
+  // a footfall each half stride, heard louder the closer it is
+  stepSound(kind, sp) {
+    const k = Math.floor(this.phase / Math.PI);
+    if (k === this._stepK) return; this._stepK = k;
+    if (sp < 0.6) return;
+    const d = this.distP(), near = Math.max(0, 1 - d / (kind === 'beast' ? 34 : 16));
+    sfx.enemyStep(kind, near * near);
+    if (kind === 'beast' && d < 14) { this.game.fx.addShake(0.18 * (1 - d / 14)); this.game.fx.ashBurst(this.pos.clone().setY(0.1), 6, undefined, 1.5); }
+  }
   moveAnim(dt) {
     const sp = Math.hypot(this.vel.x, this.vel.z);
-    this.phase += dt * gaitRate(sp, this.runSpeed);
+    this.phase += dt * gaitRate(sp, this.runSpeed); this.stepSound('man', sp);
     this.anim.update(dt, this.locoBase(dt, sp / this.runSpeed));
   }
   steer(dt, vx, vz, speed) {
@@ -407,7 +416,7 @@ export class Hound extends Enemy {
     this.init(real || buildHound({ scale: 1.1 }), real ? CHOUND_CLIPS : HOUND_CLIPS);
   }
   locoBase(dt, s) { return this.real ? hound2Loco(this.phase, s, this.time) : houndLoco(this.phase, s, this.time); }
-  moveAnim(dt) { const sp = Math.hypot(this.vel.x, this.vel.z); this.phase += dt * (4 + sp * 1.6); this.anim.update(dt, this.locoBase(dt, sp / this.runSpeed)); }
+  moveAnim(dt) { const sp = Math.hypot(this.vel.x, this.vel.z); this.phase += dt * (4 + sp * 1.6); this.stepSound('paw', sp); this.anim.update(dt, this.locoBase(dt, sp / this.runSpeed)); }
   stBroken(dt) {
     this.brake(dt, 6); this.anim.update(dt, this.locoBase(dt, 0));
     if (this.t > 2.4) { this.post = this.maxPost * 0.4; this.setState('chase'); this.anim.stop(0.3); this.cool = 0.6; }
@@ -487,7 +496,7 @@ export class Gorgemaw extends Enemy {
     if (this.real) this.anim.apply(GORGE_POSES.sleep);
   }
   locoBase(dt, s) { return this.real ? gorgeLoco(this.phase, s, this.time) : houndLoco(this.phase, s, this.time); }
-  moveAnim(dt) { const sp = Math.hypot(this.vel.x, this.vel.z); this.phase += dt * (2.2 + sp * 0.9); this.anim.update(dt, this.locoBase(dt, sp / this.runSpeed)); }
+  moveAnim(dt) { const sp = Math.hypot(this.vel.x, this.vel.z); this.phase += dt * (2.2 + sp * 0.9); this.stepSound('beast', sp); this.anim.update(dt, this.locoBase(dt, sp / this.runSpeed)); }
   hitPoint() { return this.pos.clone().add(new THREE.Vector3(Math.sin(this.yaw) * 0.9, 1.5, Math.cos(this.yaw) * 0.9)); }
   mouth() { return this.pos.clone().add(new THREE.Vector3(Math.sin(this.yaw) * 2.9, 1.7, Math.cos(this.yaw) * 2.9)); }
   recoilsOn(perfect) { return perfect && Math.random() < 0.6; }

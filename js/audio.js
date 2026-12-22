@@ -138,6 +138,14 @@ export const sfx = {
   bossRoar() { tone(70, 1.6, { type: 'sawtooth', gain: 0.15, slide: 0.7, attack: 0.2 }); noise(1.6, { type: 'bandpass', f0: 300, f1: 120, q: 3, gain: 0.4, attack: 0.2 }); },
   shrine() { [392, 494, 587, 784].forEach((f, i) => tone(f, 1.4, { gain: 0.07, when: i * 0.12, attack: 0.05 })); },
   death() { if (sample('death', { gain: 0.9, vary: 0 })) return; tone(110, 2.0, { type: 'triangle', gain: 0.25, slide: 0.5, attack: 0.1 }); },
+  // footsteps of others, quieter with distance: 'man' armoured, 'beast' heavy enough to feel
+  enemyStep(kind, near) {
+    if (near <= 0.02) return;
+    if (kind === 'beast') { noise(0.35, { type: 'lowpass', f0: 260, f1: 45, gain: 0.7 * near, attack: 0.004 }); tone(48, 0.3, { gain: 0.35 * near, slide: 0.7 }); return; }
+    if (kind === 'paw') { noise(0.05, { type: 'lowpass', f0: 900, f1: 200, gain: 0.12 * near }); return; }
+    if (!footfall(false, 0.32 * near)) noise(0.07, { type: 'lowpass', f0: 500, f1: 100, gain: 0.1 * near });
+    if (kind === 'man' && Math.random() < 0.5) noise(0.05, { type: 'bandpass', f0: 3800, f1: 2600, q: 3, gain: 0.04 * near, when: 0.02 });   // a rattle of mail
+  },
   felled(great) { sample(great ? 'great_felled' : 'felled', { gain: 0.8, vary: 0 }); },
   unsheath() { sample('unsheath', { gain: 0.6 }); },
   thud() { noise(0.28, { type: 'lowpass', f0: 380, f1: 55, gain: 0.55, attack: 0.004 }); },
