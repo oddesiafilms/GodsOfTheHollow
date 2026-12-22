@@ -42,6 +42,7 @@ export class Player {
     this.anim = new Animator(this.rig);
     this.root = this.rig.root; game.scene.add(this.root);
     this.trail = game.fx.trail(0xffe6b8);
+    this.bladeBlood = game.blood.coatBlade(this.rig.weapon);
     this.radius = 0.42;
     this.maxHp = 200; this.maxSt = 100; this.maxPost = 100;
     this.reset(new THREE.Vector3(0, 0, 0), Math.PI);
@@ -75,7 +76,7 @@ export class Player {
     this.time += dt; this.t += dt;
     const g = this.game;
     if (this.state !== 'dead') this.regen(dt);
-    for (const a of ['attack', 'dodge', 'heal', 'swipeUp', 'swipeDown']) if (inp.pressed[a]) { this.buffer = a; this.bufferT = 0.32; this.dodgeDir = null; this.rollStrike = false; }
+    for (const a of ['attack', 'stab', 'dodge', 'heal', 'swipeUp', 'swipeDown']) if (inp.pressed[a]) { this.buffer = a; this.bufferT = 0.32; this.dodgeDir = null; this.rollStrike = false; }
     // screen swipes are dodges in that direction; swiping forward rolls into a slash
     const SW = { swipeBack: { x: 0, y: -1 }, swipeLeft: { x: -1, y: 0 }, swipeRight: { x: 1, y: 0 }, swipeFwd: { x: 0, y: 1 } };
     for (const k in SW) if (inp.pressed[k]) {
@@ -196,6 +197,7 @@ export class Player {
     this.buffer = null;
     if (b === 'dodge' && this.canAct()) return this.beginDodge(mv), true;
     if (b === 'attack' && this.canAct()) return this.beginChargeOrAttack(inp, mv), true;
+    if (b === 'stab' && this.canAct()) return this.beginAttack('thrust', mv), true;
     if (b === 'swipeUp' && this.canAct()) return this.swipeUpMove(mv), true;
     if (b === 'swipeDown' && this.canAct()) return this.beginAttack('flipSlam', mv), true;
     if (b === 'heal') { if (this.flasks > 0) return this.beginHeal(), true; this.game.hud.toast('No flasks left'); }
@@ -313,6 +315,7 @@ export class Player {
       if (paused) return this.beginAttack(a.pause, mv);
       if (a.next) return this.beginChargeOrAttack(inp, mv, a.next);
     }
+    if (ct >= a.combo && this.buffer === 'stab' && this.canAct()) { this.buffer = null; return this.beginAttack('thrust', mv); }   // stab anywhere in a combo
     if (ct >= a.cancel && this.buffer === 'dodge' && this.canAct()) { this.buffer = null; return this.beginDodge(mv); }
     if (ct >= a.cancel && (this.buffer === 'swipeUp' || this.buffer === 'swipeDown') && this.canAct()) { const b = this.buffer; this.buffer = null; return b === 'swipeUp' ? this.swipeUpMove(mv) : this.beginAttack('flipSlam', mv); }
     if (ct >= a.cancel && inp.held.guard) { this.setState('guard', 'block', { blend: 0.08 }); return; }
@@ -360,7 +363,7 @@ export class Player {
       const dir = new THREE.Vector3(e.pos.x - this.pos.x, 0, e.pos.z - this.pos.z).normalize();
       const back = !facingAttacker(e, this.pos);
       const mul = back ? 1.35 : 1;
-      const hit = { from: this, dmg: a.dmg * mul, post: a.post * mul, dir, weight: a.weight, heavy: !!a.heavy || a.name === 'crescent' || a.name === 'flipSlam', juggle: a.juggle };
+      const hit = { from: this, dmg: a.dmg * mul, post: a.post * mul, dir, weight: a.weight, heavy: !!a.heavy || a.name === 'crescent' || a.name === 'flipSlam', juggle: a.juggle, stab: a.clip === 'thrust', spin: !!a.spinY || a.arc >= 230 };
       if (a.launch) hit.launch = a.launch;
       const res = e.receive(hit);
       const hp = e.hitPoint();
@@ -370,7 +373,14 @@ export class Player {
       } else if (res === 'hit' || res === 'broken' || res === 'killed' || res === 'launched') {
         if (res === 'launched') this.launched = e;
         if (back && !this._backToast) { this._backToast = true; g.hud.moveName('BACKSTAB'); setTimeout(() => this._backToast = false, 1500); }
-        g.fx.ashBurst(hp, 18 + a.weight * 10); g.fx.sparkBurst(hp, dir, 6, new THREE.Color(1, 0.5, 0.2), 4);
+        g.fx.ashBurst(hp, 8 + a.weight * 5); g.fx.sparkBurst(hp, dir, 4, new THREE.Color(1, 0.5, 0.2), 4);
+        // blood: thrown along the cut; a stab punches through and sprays out of the far side
+        const stab = a.clip === 'thrust';
+        const sd = stab ? dir.clone() : new THREE.Vector3(dir.x + Math.cos(this.yaw) * 0.8 * (a.name === 'light2' ? -1 : 1), 0, dir.z - Math.sin(this.yaw) * 0.8 * (a.name === 'light2' ? -1 : 1)).normalize();
+        g.blood.spray(stab ? hp.clone().addScaledVector(dir, 0.25) : hp, sd, a.weight * (stab ? 1.3 : 1));
+        if (stab) g.blood.spray(hp.clone().addScaledVector(dir, -0.15), dir.clone().negate(), 0.35);
+        this.bladeBlood.uBlood.value = Math.min(1, this.bladeBlood.uBlood.value + 0.09 * a.weight);
+        e.wound?.(this.trail._tip ? this.trail._tip.clone().lerp(this.trail._base, 0.35) : hp, dir, a.weight, stab);   // where the blade crossed the body
         sfx.hitFlesh(a.weight);
         g.hitstop(0.045 + a.weight * 0.025); g.fx.addShake(0.18 + a.weight * 0.12);
         this.flame = Math.min(100, this.flame + 5 + a.weight * 2);
@@ -577,7 +587,9 @@ export class Player {
     this.trail.active = this.t > this.fin.hit - 0.12 && this.t < this.fin.hit + 0.05;
     if (!this.finDone && this.t >= this.fin.hit) {
       this.finDone = true; const g = this.game;
-      sfx.finisher(); g.fx.ashBurst(e.hitPoint(), 70, undefined, 5); g.fx.sparkBurst(e.hitPoint(), null, 30, new THREE.Color(1, 0.55, 0.2), 6);
+      sfx.finisher(); g.fx.ashBurst(e.hitPoint(), 30, undefined, 5); g.fx.sparkBurst(e.hitPoint(), null, 16, new THREE.Color(1, 0.55, 0.2), 6);
+      { const fd = new THREE.Vector3(Math.sin(this.yaw), 0, Math.cos(this.yaw)); g.blood.spray(e.hitPoint(), fd, 2.4); g.blood.spray(e.hitPoint(), fd.clone().negate(), 0.8);
+        this.bladeBlood.uBlood.value = Math.min(1, this.bladeBlood.uBlood.value + 0.3); e.wound?.(e.hitPoint(), fd, 3, true); }
       g.fx.flash(e.hitPoint(), 3, 0.25, 0xffb060); g.hitstop(0.16); g.fx.addShake(0.8); g.slowmo(0.35, 0.5);
       e.finisherHit(this);
       this.flame = Math.min(100, this.flame + 20);
@@ -622,7 +634,8 @@ export class Player {
     }
     const dmg = hit.dmg * D.dmgTaken;
     this.hp -= dmg; this.post = Math.min(this.maxPost, this.post + hit.post * 0.4); this.lastPostHit = this.time;
-    g.fx.ashBurst(this.pos.clone().setY(1.2 + this.y), 14, new THREE.Color(0.45, 0.1, 0.08), 3);
+    g.fx.ashBurst(this.pos.clone().setY(1.2 + this.y), 8, new THREE.Color(0.45, 0.1, 0.08), 3);
+    g.blood.spray(this.pos.clone().setY(1.15 + this.y), hit.dir, 0.45 + hit.weight * 0.2);
     sfx.playerHurt(); g.hitstop(0.07); g.fx.addShake(0.45 + hit.weight * 0.1); g.hud.damageFlash();
     if (navigator.vibrate && g.vibrate) try { navigator.vibrate(40); } catch (e) { }
     if (this.hp <= 0) { this.hp = 0; this.root.visible = true; this.die(); return 'killed'; }

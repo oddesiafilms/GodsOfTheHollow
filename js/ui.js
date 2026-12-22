@@ -13,6 +13,7 @@ export { store };
 const DEFAULT_LAYOUT = {
   bAttack: { x: 26, y: 26, s: 122 }, bGuard: { x: 164, y: 30, s: 88 }, bDodge: { x: 42, y: 164, s: 88 },
   bFlame: { x: 156, y: 140, s: 76 }, bLock: { x: 244, y: 156, s: 58 }, bHeal: { x: 268, y: 54, s: 58 }, bUse: { x: 158, y: 236, s: 72 },
+  bStab: { x: 50, y: 268, s: 76 },
 };
 const DIFF_NOTES = {
   story: 'Story: enemies hit softer, attacks wind up slower, the parry window is very generous.',

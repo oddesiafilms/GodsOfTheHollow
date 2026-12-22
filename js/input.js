@@ -1,7 +1,7 @@
 // Unified input: touch (stick + buttons + camera drag), keyboard + mouse, and gamepad.
 // Game code reads one snapshot per frame from input.poll().
 
-const BUTTONS = ['attack', 'guard', 'dodge', 'flame', 'lock', 'heal', 'use', 'pause', 'swipeUp', 'swipeDown', 'swipeFwd', 'swipeBack', 'swipeLeft', 'swipeRight'];
+const BUTTONS = ['attack', 'stab', 'guard', 'dodge', 'flame', 'lock', 'heal', 'use', 'pause', 'swipeUp', 'swipeDown', 'swipeFwd', 'swipeBack', 'swipeLeft', 'swipeRight'];
 
 export class Input {
   constructor(canvas) {
@@ -37,7 +37,7 @@ export class Input {
   }
 
   _bindKeyboard() {
-    const kmap = { KeyJ: 'attack', KeyK: 'guard', Space: 'dodge', KeyF: 'flame', KeyL: 'lock', KeyR: 'heal', KeyE: 'use', Escape: 'pause', KeyP: 'pause', KeyQ: 'swipeUp', KeyZ: 'swipeDown' };
+    const kmap = { KeyJ: 'attack', KeyK: 'guard', Space: 'dodge', KeyF: 'flame', KeyL: 'lock', KeyR: 'heal', KeyE: 'use', Escape: 'pause', KeyP: 'pause', KeyQ: 'swipeUp', KeyZ: 'swipeDown', KeyU: 'stab', KeyI: 'stab' };
     window.addEventListener('keydown', e => {
       if (e.repeat) return;
       this.keys.add(e.code);
@@ -175,6 +175,7 @@ export class Input {
     this._set('pad', 'dodge', b(1) || b(0));
     this._set('pad', 'flame', b(3));
     this._set('pad', 'heal', b(2));
+    this._set('pad', 'stab', b(11) || b(12));
     this._set('pad', 'lock', b(11));
     this._set('pad', 'use', b(15));
     this._set('pad', 'swipeUp', b(12));

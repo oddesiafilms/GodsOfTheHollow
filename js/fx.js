@@ -94,8 +94,8 @@ export class FX {
   constructor(scene, camera) {
     this.scene = scene; this.camera = camera;
     this.sparks = new Pool(scene, 600, { additive: true, size: 0.09 });
-    this.dust = new Pool(scene, 700, { additive: false, size: 0.16 });
-    this.glow = new Pool(scene, 300, { additive: true, size: 0.28 });
+    this.dust = new Pool(scene, 700, { additive: false, size: 0.08 });
+    this.glow = new Pool(scene, 300, { additive: true, size: 0.15 });
     this.trails = [];
     this.rings = []; this.flashes = [];
     this.shake = 0; this.shakeT = 0;

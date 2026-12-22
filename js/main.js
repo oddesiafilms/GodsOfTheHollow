@@ -10,6 +10,7 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { Input } from './input.js';
 import { bakeHFAO, applyHFAO } from './hfao.js';
+import { Blood } from './blood.js';
 // depth haze: clear air close by, thickening past ~20 m so the far city and hills fall back into the smoke
 THREE.ShaderChunk.fog_fragment = THREE.ShaderChunk.fog_fragment.replace('float fogFactor = 1.0 - exp( - fogDensity * fogDensity * vFogDepth * vFogDepth );',
   'float fogD = max( vFogDepth - 34.0, 0.0 ); float fogFactor = 1.0 - exp( - fogDensity * fogDensity * fogD * fogD );');
@@ -56,6 +57,7 @@ class Game {
     new RGBELoader().load('assets/sky/overcast_1k.hdr', t => { t.mapping = THREE.EquirectangularReflectionMapping; this.scene.environment = pm.fromEquirectangular(t).texture; t.dispose(); });
     this.input = new Input(this.canvas);
     this.fx = new FX(this.scene, this.camera);
+    this.blood = new Blood(this.scene);
     this.world = new World(this.scene, this.quality); this.world.camera = this.camera;
     this.hud = new HUD();
     this.tokens = new Tokens();
@@ -164,6 +166,7 @@ class Game {
     const dpr = Math.min(devicePixelRatio || 1, cap) * this.resScale;
     this.renderer.setPixelRatio(dpr); this.composer.setPixelRatio(dpr);
     if (this.world?.fallU) this.world.fallU.uPx.value = dpr * innerHeight / 800;
+    if (this.blood) this.blood.drops.material.uniforms.uPx.value = dpr * innerHeight / 800;
     if (this.sharpen) this.sharpen.uniforms.uPx.value.set(1 / (innerWidth * dpr), 1 / (innerHeight * dpr));
   }
   adaptRes(frameMs) {
@@ -340,6 +343,7 @@ class Game {
     requestAnimationFrame(t => this.loop(t));
     const frameMs = now - this.last;
     let dt = Math.min(0.05, frameMs / 1000); this.last = now;
+    if (this.frozen) dt = 0;   // test hook: hold the world still between filmed frames
     if (this.mode === 'play') this.adaptRes(frameMs);
     const inp = this.input.poll();
     if (this.mode === 'paused') { if (inp.pressed.pause && !this.ui.anyOpen) this.pause(false); this.render(); return; }
@@ -379,7 +383,7 @@ class Game {
     { const p = this.player.pos, d = Math.abs(p.z - _L.riverZ(p.x)); setRiver(Math.max(0, 1 - Math.max(0, d - 3) / 18));
       const T = this.world.windT ? this.world.windT.value : 0; setWind(Math.max(0, Math.sin(T * 1.3 + p.x * .08 + p.z * .05))); }
     this.world.followShadow(this.player.pos);
-    this.fx.update(sim);
+    this.fx.update(sim); this.blood.update(sim);
     this.updateCamera(dt, inp);
     this.hud.update(dt, this);
   }

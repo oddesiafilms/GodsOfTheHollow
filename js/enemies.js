@@ -1,6 +1,7 @@
 // Enemies: shared behaviour plus the Hollowed Footman, the Ash Hound and the Hollow Warden.
 import * as THREE from 'three';
 import { dressRig, SKINS } from './skin.js';
+import { enableWounds } from './wounds.js';
 import { buildHumanoid, buildHound, Animator, mat } from './rig.js';
 import { CLIPS, HOUND_CLIPS, P, humanoidLoco, houndLoco } from './anims.js';
 import { RULES, yawTo, angleDiff, turnToward, flatDist, inArc, facingAttacker } from './combat.js';
@@ -18,6 +19,10 @@ export class Enemy {
   init(rig, clips) {
     this.rig = rig; this.anim = new Animator(rig); this.clips = clips;
     this.root = rig.root; this.game.scene.add(this.root);
+    // wounds stay painted on the real (scanned) body where the blade landed
+    const model = rig.skin?.model || (rig.isCreature ? rig.model : null), bones = rig.skin ? Object.values(rig.skin.bones) : rig.isCreature ? Object.values(rig.bones) : null;
+    this.wounds = enableWounds(model, bones);
+    if (this.wounds && rig.afterPose) { const ap = rig.afterPose, w = this.wounds; rig.afterPose = () => { ap(); w.update(); }; }
     if (rig.weapon) this.trail = this.game.fx.trail(0xff9a70);
     this.reset();
   }
@@ -25,6 +30,7 @@ export class Enemy {
     const s = this.spawn;
     this.pos = new THREE.Vector3(s.x, 0, s.z); this.yaw = s.yaw ?? 0; this.vel = new THREE.Vector3(); this.y = 0; this.vy = 0;
     this.hp = this.maxHp; this.post = 0; this.lastHit = -9; this.alive = true; this.hittable = true; this.solid = true;
+    this.wounds?.clear(); this.lastBlow = null; this.deathAnim = null; this.poured = false; this.crumbled = false;
     this.state = 'idle'; this.t = 0; this.cur = null; this.cool = 0; this.phase = Math.random() * 6; this.circleDir = Math.random() < 0.5 ? 1 : -1;
     this.root.visible = true; this.root.scale.setScalar(1); this.root.position.copy(this.pos);
     this.aggro = false; this.deathT = 0; this.anim.stop(0);
@@ -34,6 +40,18 @@ export class Enemy {
   get hp01() { return this.hp / this.maxHp; }
   hitPoint() { return this.pos.clone().setY(this.rig.height * 0.62); }
   // closest point of the body to p: long bodies (bodyHalf = half their length) are a line from tail to chest
+  // find where the blade actually meets the body (a ray from the attacker's side into the scanned mesh) and open the wound there
+  wound(p, dir, weight, stab) {
+    if (!this.wounds) return;
+    const model = this.rig.skin?.model || this.rig.model;
+    const rc = (Enemy._rc ||= new THREE.Raycaster()); rc.far = 2.5;
+    let at = null;
+    for (const dy of [0, 0.18, -0.18]) {
+      rc.set(p.clone().addScaledVector(dir, -1.2).add(new THREE.Vector3(0, dy, 0)), dir);
+      const h = rc.intersectObject(model, true)[0]; if (h) { at = h.point; break; }
+    }
+    this.wounds.add(at || p.clone().addScaledVector(dir, -0.18), dir, weight, stab);
+  }
   near(p) {
     if (!this.bodyHalf) return this.pos;
     const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw), t = Math.max(-this.bodyHalf, Math.min(this.bodyHalf, (p.x - this.pos.x) * fx + (p.z - this.pos.z) * fz));
@@ -168,7 +186,8 @@ export class Enemy {
   setGlow(on) {
     if (!this.glowMats) {
       this.glowMats = [];
-      this.root.traverse(o => { if (o.isMesh && o.material && o.material.isMeshStandardMaterial && o.material.metalness > 0.85) {
+      // only the weapon glows (the scanned bodies keep their own materials, wounds and all)
+      (this.rig.weapon || new THREE.Object3D()).traverse(o => { if (o.isMesh && o.material && o.material.isMeshStandardMaterial && o.material.metalness > 0.85) {
         o.material = o.material.clone(); this.glowMats.push(o.material); } });
     }
     for (const m of this.glowMats) { m.emissive.copy(on ? RED : (this.baseGlow || new THREE.Color(0, 0, 0))); m.emissiveIntensity = on ? 2.5 : 1; }
@@ -178,7 +197,7 @@ export class Enemy {
   receive(hit) {
     if (!this.alive || !this.hittable || this.state === 'finished' || this.state === 'dead') return 'none';
     const D = this.game.diff;
-    this.lastHit = this.time; this.aggro = true;
+    this.lastHit = this.time; this.lastBlow = hit; this.aggro = true;
     if (this.state === 'block' && !hit.unblockable && facingAttacker(this, hit.from.pos)) {
       this.post += hit.post * (hit.heavy ? 1.6 : 0.8) * D.enemyPosture;
       if (this.post >= this.maxPost) { this.breakPosture(); return 'broken'; }
@@ -246,15 +265,43 @@ export class Enemy {
     if (this.t > 2.6) { this.post = this.maxPost * 0.45; this.setState('recover', 'getUp', { blend: 0.1 }); this.cool = 0.9; }
   }
   beginFinished(player) { this.setState('finished'); this.vel.set(0, 0, 0); this.yaw = yawTo(this.pos, player.pos); }
-  finisherHit() { this.hp = 0; this.die(); }
+  finisherHit(p) { if (p) this.lastBlow = { heavy: true, dir: new THREE.Vector3(Math.sin(p.yaw), 0, Math.cos(p.yaw)) }; this.hp = 0; this.die(); }
   die() {
     this.alive = false; this.hittable = false; this.solid = false; this.state = 'dead'; this.t = 0;
-    this.anim.play(this.clips[this.deathClip || 'death'], { blend: 0.05 });
+    // humans fall the way the last blow sends them: back from a stab or a heavy hit, spun aside by a sweep, else to the knees and down
+    const h = this.lastBlow || {}, C = this.clips;
+    let clip = this.deathClip || 'death';
+    if (!this.deathClip && C.deathBack) {
+      const r = Math.random();
+      clip = h.heavy || h.stab ? (r < 0.75 ? 'deathBack' : 'deathFwd') : h.spin ? 'deathSide' : r < 0.4 ? 'deathFwd' : r < 0.7 ? 'deathSide' : 'deathBack';
+      if (clip === 'deathBack' && h.dir) this.yaw = Math.atan2(-h.dir.x, -h.dir.z);   // face the blow, fall away from it
+    }
+    this.deathAnim = clip; this.poured = false;
+    this.anim.play(C[clip], { blend: 0.05 });
     this.game.tokens.release(this); this.game.onEnemyDeath(this);
   }
   stDead(dt) {
     this.anim.update(dt, P.ready); this.brake(dt, 6);
-    this.pos.addScaledVector(this.vel, dt); this.root.position.copy(this.pos);
+    this.pos.addScaledVector(this.vel, dt); this.root.position.copy(this.pos); this.root.rotation.y = this.yaw;
+    if (this.wounds) {
+      const dur = this.clips[this.deathAnim]?.dur || 1.2, G = this.game;
+      // the body hits the stone: a thud of dust, then blood seeps out from under it
+      if (!this.poured && this.t > dur * 0.62) {
+        this.poured = true;
+        const c = (this.rig.J.chest || this.rig.J.mid || this.rig.J.hips || this.root).getWorldPosition(new THREE.Vector3());
+        G.fx.ashBurst(c.clone().setY(0.15), 14, new THREE.Color(0.36, 0.33, 0.3), 1.6); sfx.thud?.();
+        G.blood.pool(c.x, c.z, (this.rig.isCreature ? 1.1 : 1.5) + Math.random() * 0.5);
+      }
+      // lie where they fell, then burn away to ash from creeping ember edges
+      const keep = G.enemies.filter(x => x.state === 'dead').length > 6 ? 8 : 20;
+      if (this.t > keep) {
+        const u = Math.min(1, (this.t - keep) / 2.6); this.wounds.dissolve(0.02 + u);
+        if (Math.random() < 0.35) { const p = this.pos.clone().add(new THREE.Vector3((Math.random() - 0.5) * 1.2, 0.1 + Math.random() * 0.2, (Math.random() - 0.5) * 1.2)); G.fx.ashBurst(p, 2, new THREE.Color(0.22, 0.2, 0.19), 0.6); if (Math.random() < 0.2) G.fx.emberRise(p, 1); }
+        if (!this.crumbled) { this.crumbled = true; sfx.crumble(); }
+        if (u >= 1) { this.root.visible = false; this.state = 'gone'; }
+      }
+      return;
+    }
     if (this.t > 1.1) {   // crumble to ash
       const u = Math.min(1, (this.t - 1.1) / 0.9);
       this.root.scale.set(1 + u * 0.1, 1 - u * 0.95, 1 + u * 0.1);

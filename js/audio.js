@@ -79,6 +79,7 @@ export const sfx = {
   bossRoar() { tone(70, 1.6, { type: 'sawtooth', gain: 0.15, slide: 0.7, attack: 0.2 }); noise(1.6, { type: 'bandpass', f0: 300, f1: 120, q: 3, gain: 0.4, attack: 0.2 }); },
   shrine() { [392, 494, 587, 784].forEach((f, i) => tone(f, 1.4, { gain: 0.07, when: i * 0.12, attack: 0.05 })); },
   death() { tone(110, 2.0, { type: 'triangle', gain: 0.25, slide: 0.5, attack: 0.1 }); },
+  thud() { noise(0.28, { type: 'lowpass', f0: 380, f1: 55, gain: 0.55, attack: 0.004 }); },
   crumble() { noise(0.6, { type: 'lowpass', f0: 1200, f1: 100, gain: 0.35, attack: 0.02 }); },
 };
 

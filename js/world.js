@@ -843,8 +843,8 @@ export class World {
             gl_Position = projectionMatrix * mvPosition;
             ${glow ? 'vHeat = .55 + .45 * sin(uT * (3. + seed.x * 5.) + seed.z * 60.); vA = smoothstep(-6., 2., p.y);' : 'vHeat = 0.; vA = .55 + seed.x * .45;'}
             float s = uSize * (.5 + seed.w);
-            gl_PointSize = clamp(s * uPx * 300. / -mvPosition.z, 1., 40. * uPx);
-            vA *= smoothstep(.4, 3., -mvPosition.z);
+            gl_PointSize = clamp(s * uPx * 300. / -mvPosition.z, 1., 14. * uPx);
+            vA *= smoothstep(1.2, 4.5, -mvPosition.z);   // nothing drifts right across the lens as a big blur
             #include <fog_vertex>
           }`,
         fragmentShader: `varying float vA, vHeat;
