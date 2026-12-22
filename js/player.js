@@ -662,7 +662,7 @@ export class Player {
       return 'blocked';
     }
     const dmg = hit.dmg * D.dmgTaken;
-    this.hp -= dmg; this.post = Math.min(this.maxPost, this.post + hit.post * 0.4); this.lastPostHit = this.time;
+    this.hp -= dmg; this.lastBlow = hit; this.post = Math.min(this.maxPost, this.post + hit.post * 0.4); this.lastPostHit = this.time;
     g.fx.ashBurst(this.pos.clone().setY(1.2 + this.y), 8, new THREE.Color(0.45, 0.1, 0.08), 3);
     g.blood.spray(this.pos.clone().setY(1.15 + this.y), hit.dir, 0.45 + hit.weight * 0.2);
     if (this.wounds) {   // open a wound on the side the blow came from
@@ -683,8 +683,14 @@ export class Player {
   }
 
   die() {
-    this.alive = false; this.setState('dead', 'death', { blend: 0.05 }); this.vel.set(0, 0, 0);
+    this.alive = false; this.vel.set(0, 0, 0);
+    // fall the way the killing blow sends him: thrown back by a heavy hit, otherwise to the knees and down, or twisted aside
+    const h = this.lastBlow, r = Math.random();
+    const clip = h && (h.weight || 1) >= 2 ? 'deathBack' : r < 0.5 ? 'deathFwd' : r < 0.8 ? 'deathSide' : 'deathBack';
+    if (clip === 'deathBack' && h?.dir) this.yaw = Math.atan2(-h.dir.x, -h.dir.z);
+    this.setState('dead', clip, { blend: 0.05 });
     sfx.death(); this.game.onPlayerDeath();
+    setTimeout(() => { if (!this.alive) { this.game.blood.pool(this.pos.x, this.pos.z, 1.5); sfx.thud(); } }, 900);
   }
 
   updateCape(dt) {
