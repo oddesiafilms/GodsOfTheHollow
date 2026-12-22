@@ -112,23 +112,39 @@ export const CLIPS = {
 };
 
 // ---------- Procedural locomotion ----------
+// Cadence that keeps the planted foot still: the foot sweeps back at about LEG * stride-angle * rate,
+// so the rate is chosen to match the ground speed (no skating). Slow walks take shorter, slower steps.
+const STRIDE = 0.68, LEG = 0.94;
+export function gaitRate(sp, run) {
+  const s = Math.min(1, sp / run);
+  if (s < 0.02) return 2.2;
+  return Math.max(2.2, sp / (LEG * STRIDE * Math.sqrt(s)));
+}
 // speed01: 0 idle .. 1 full run. strafe: local move dir {x (left+), z (fwd+)}; stance: pose to hold arms in.
 export function humanoidLoco(phase, speed01, stance = P.ready, strafe = null, t = 0) {
   const s = Math.min(1, speed01);
   const sw = Math.sin(phase), cw = Math.cos(phase);
   let fwd = 1, side = 0;
   if (strafe) { fwd = strafe.z; side = strafe.x; }
-  const amp = 0.68 * s, kn = 1.0 * s;
+  const amp = STRIDE * Math.sqrt(s), kn = 0.55 * Math.sqrt(s) + 0.95 * s;
   const pose = { ...stance };
   pose.rHip = [-sw * amp * fwd, 0, -sw * 0.25 * side * s];
   pose.lHip = [sw * amp * fwd, 0, sw * 0.25 * side * s];
-  pose.rKnee = [Math.max(0, cw) * kn + 0.08 * s + 0.05, 0, 0];
-  pose.lKnee = [Math.max(0, -cw) * kn + 0.08 * s + 0.05, 0, 0];
+  // the swinging leg folds high (peaking just before it passes under the hip) so the foot clears the ground;
+  // the planted leg stays nearly straight with a little give
+  const fold = (c) => Math.pow(Math.max(0, c), 1.4) * kn;
+  pose.rKnee = [fold(Math.cos(phase + 0.3)) + 0.1 * s + 0.05, 0, 0];
+  pose.lKnee = [fold(Math.cos(phase + 0.3 + Math.PI)) + 0.1 * s + 0.05, 0, 0];
   const breathe = Math.sin(t * 1.8) * 0.02 * (1 - s);
   pose.chest = [(stance.chest?.[0] || 0) + 0.12 * s + breathe, (stance.chest?.[1] || 0) + sw * 0.12 * s, 0];
   pose.hips = [0.05 * s, -sw * 0.1 * s, 0];
-  if (stance === P.relaxed || s > 0.7) {      // arms swing when running
+  if (stance === P.relaxed || s > 0.5) {      // arms swing when running; the sword arm drops and pumps too
+    const r = Math.min(1, (s - 0.5) * 2.5);
     pose.lSh = [(stance.lSh?.[0] || 0) + sw * 0.5 * s, 0, stance.lSh?.[2] || 0];
+    if (stance !== P.block && stance.rSh) {
+      pose.rSh = [stance.rSh[0] + (0.45 - sw * 0.35) * r, stance.rSh[1] * (1 - 0.4 * r), stance.rSh[2]];
+      if (stance.rEl) pose.rEl = [stance.rEl[0] - 0.15 * r + cw * 0.1 * r, stance.rEl[1], stance.rEl[2]];
+    }
   }
   pose.lift = [0, -Math.abs(cw) * 0.03 * s - 0.03 * s - 0.02 * (1 - s) + breathe * 0.5, 0];
   return pose;

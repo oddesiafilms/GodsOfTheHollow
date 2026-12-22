@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { dressRig, SKINS } from './skin.js';
 import { enableWounds } from './wounds.js';
 import { buildHumanoid, buildHound, Animator, mat } from './rig.js';
-import { CLIPS, HOUND_CLIPS, P, humanoidLoco, houndLoco } from './anims.js';
+import { CLIPS, HOUND_CLIPS, P, humanoidLoco, houndLoco, gaitRate } from './anims.js';
 import { RULES, yawTo, angleDiff, turnToward, flatDist, inArc, facingAttacker } from './combat.js';
 import { sfx } from './audio.js';
 import { CREATURES, buildCreatureRig, CHOUND_CLIPS, hound2Loco } from './creature.js';
@@ -98,7 +98,7 @@ export class Enemy {
   locoBase(dt, speed01) { return humanoidLoco(this.phase, speed01, this.stance || P.ready, null, this.time); }
   moveAnim(dt) {
     const sp = Math.hypot(this.vel.x, this.vel.z);
-    this.phase += dt * (3.2 + sp * 0.95);
+    this.phase += dt * gaitRate(sp, this.runSpeed);
     this.anim.update(dt, this.locoBase(dt, sp / this.runSpeed));
   }
   steer(dt, vx, vz, speed) {

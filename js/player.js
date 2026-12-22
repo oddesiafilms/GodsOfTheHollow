@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { buildHumanoid, Animator } from './rig.js';
 import { dressRig } from './skin.js';
-import { CLIPS, P, humanoidLoco } from './anims.js';
+import { CLIPS, P, humanoidLoco, gaitRate } from './anims.js';
 import { RULES, yawTo, angleDiff, turnToward, flatDist, inArc, facingAttacker } from './combat.js';
 import { sfx } from './audio.js';
 
@@ -172,10 +172,19 @@ export class Player {
       if (sp > 0.1) strafeDir = { z: (this.vel.x * fx + this.vel.z * fz) / sp, x: (this.vel.x * fz - this.vel.z * fx) / sp };
     } else if (face && sp > 0.3) this.yaw = turnToward(this.yaw, Math.atan2(this.vel.x, this.vel.z), dt * 13);
     const s01 = Math.min(1, sp / RUN);
-    this.phase += dt * (3.2 + sp * 0.95);
+    this.phase += dt * gaitRate(sp, RUN);
     if (sp > 1 && Math.floor(this.phase / Math.PI) !== this.lastStepPhase) { this.lastStepPhase = Math.floor(this.phase / Math.PI); sfx.step(); }
     const stance = this.state === 'guard' ? P.block : P.ready;
     this.locoPose = humanoidLoco(this.phase, s01, stance, strafeDir, this.time);
+    // body language: lean into a start, rock back on a stop, bank into turns
+    const acc = (sp - (this._lastSp ?? sp)) / Math.max(dt, 1e-3); this._lastSp = sp;
+    let dy = this.yaw - (this._lastYaw ?? this.yaw); dy = Math.atan2(Math.sin(dy), Math.cos(dy)); this._lastYaw = this.yaw;
+    const kl = 1 - Math.exp(-dt * 8);
+    this._lean = (this._lean || 0) + (THREE.MathUtils.clamp(acc * 0.02, -0.22, 0.18) - (this._lean || 0)) * kl;
+    this._bank = (this._bank || 0) + (THREE.MathUtils.clamp(-dy / Math.max(dt, 1e-3) * 0.025 * s01, -0.2, 0.2) - (this._bank || 0)) * kl;
+    const L = this.locoPose;
+    L.chest = [(L.chest?.[0] || 0) + this._lean, L.chest?.[1] || 0, (L.chest?.[2] || 0) + this._bank * 0.5];
+    L.hips = [(L.hips?.[0] || 0) + this._lean * 0.4, L.hips?.[1] || 0, (L.hips?.[2] || 0) + this._bank];
     if (this.state === 'guard') Object.assign(this.locoPose, { rSh: P.block.rSh, rEl: P.block.rEl, rHand: P.block.rHand, lSh: P.block.lSh, lEl: P.block.lEl });
     this.anim.update(dt, this.locoPose);
   }
