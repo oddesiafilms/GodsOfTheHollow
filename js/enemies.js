@@ -88,11 +88,11 @@ export class Enemy {
       const dx = this.pos.x - o.pos.x, dz = this.pos.z - o.pos.z, d = Math.hypot(dx, dz), m = this.radius + o.radius;
       if (d < m && d > 0.001) { this.pos.x += dx / d * (m - d) * 0.5; this.pos.z += dz / d * (m - d) * 0.5; }
     }
-    this.game.world.clamp(this.pos, this.radius);
+    if (!this.noClamp) this.game.world.clamp(this.pos, this.radius);
     this.root.position.set(this.pos.x, this.y, this.pos.z); this.root.rotation.y = this.yaw;
     // far beyond the haze: skip drawing (and shadow-casting) the whole body
     const cam = this.game.camera.position, far = (this.pos.x - cam.x) ** 2 + (this.pos.z - cam.z) ** 2 > 85 * 85;
-    if (this.root.visible === far) this.root.visible = !far;
+    if (!this.lurking && this.root.visible === far) this.root.visible = !far;
     if (this.trail && this.rig.weapon) {
       this.trail._base = this.rig.weapon.userData.base.getWorldPosition(this.trail._base || new THREE.Vector3());
       this.trail._tip = this.rig.weapon.userData.tip.getWorldPosition(this.trail._tip || new THREE.Vector3());
@@ -516,6 +516,9 @@ export class Gorgemaw extends Enemy {
     for (const g of this.globs || []) g.mesh.removeFromParent(); for (const p of this.pools || []) p.mesh.removeFromParent();
     this.globs = []; this.pools = [];
     if (this.real) this.anim.apply(GORGE_POSES.sleep);
+    // it waits below the causeway's edge, clinging to the gorge wall
+    this.pos.x = this.spawn.x + 9.2; this.y = -3.4; this.noClamp = true; this.root.visible = false; this.lurking = true; this.hittable = false; this.solid = false;
+    this.root.position.set(this.pos.x, this.y, this.pos.z);
   }
   locoBase(dt, s) { return this.real ? gorgeLoco(this.phase, s, this.time) : houndLoco(this.phase, s, this.time); }
   moveAnim(dt) { const sp = Math.hypot(this.vel.x, this.vel.z); this.phase += dt * (2.2 + sp * 0.9); this.stepSound('beast', sp); this.anim.update(dt, this.locoBase(dt, sp / this.runSpeed)); }
@@ -544,7 +547,7 @@ export class Gorgemaw extends Enemy {
   awaken() {
     if (this.engaged) return;
     this.engaged = true; this.aggro = true; this.game.mini = this; this.game.miniIntroT = 2.6;
-    this.setState('intro', 'intro', { blend: 0.2 }); this.yaw = yawTo(this.pos, this.player.pos);
+    this.setState('climb'); this.root.visible = true; this.lurking = false; this.yaw = -Math.PI / 2;
     const G = this.game; sfx.bossRoar(); setTimeout(() => G.fx.addShake(0.7), 1000); playMusic('music_battle', 0.4);
     G.hud.big(this.name.toUpperCase(), this.title, '', 3);
     this.prevObjective = document.getElementById('objText')?.textContent || ''; setObjective('Slay the Gorgemaw');
@@ -569,8 +572,21 @@ export class Gorgemaw extends Enemy {
     switch (this.state) {
       case 'dormant':
         this.brake(dt); this.anim.update(dt, GORGE_POSES.sleep);
-        if (p.alive && (d < 12 || this.aggro)) this.awaken();
+        if (p.alive && (Math.hypot(p.pos.x - this.spawn.x, p.pos.z - this.spawn.z) < 12.5 || this.aggro)) this.awaken();
         break;
+      case 'climb': {   // heave up over the parapet and crash down onto the stones
+        const u = Math.min(1, this.t / 1.35), k = u * u * (3 - 2 * u);
+        this.vel.set(0, 0, 0); this.vy = 0;
+        this.pos.x = this.spawn.x + 9.2 - 7.4 * k; this.y = -3.4 * (1 - u) + Math.sin(u * Math.PI) * 1.8;
+        this.anim.update(dt, u < 0.75 ? GORGE_POSES.rear : GORGE_POSES.charge);
+        if (u < 0.5 && Math.random() < 0.5) this.game.fx.ashBurst(new THREE.Vector3(this.spawn.x + 6.6, 0.2, this.pos.z + (Math.random() - 0.5) * 3), 4, undefined, 2);
+        if (u >= 1) {
+          this.y = 0; this.noClamp = false; this.hittable = true; this.solid = true;
+          const G = this.game; G.fx.addShake(0.9); G.fx.ring(this.pos, 7, 0.6, 0xffa040, 0.6); G.fx.ashBurst(this.pos.clone().setY(0.3), 60, undefined, 6); sfx.slam();
+          this.setState('intro', 'intro', { blend: 0.15 }); this.t = 0.8; this.anim.t = 0.8;   // skip the sleeping start of the roar
+        }
+        break;
+      }
       case 'intro': this.brake(dt); this.face(dt, 1.5); this.anim.update(dt, this.locoBase(dt, 0)); if (this.t > 2.7) { this.setState('chase'); this.anim.stop(0.3); this.cool = 0.5; } break;
       case 'chase': {
         if (!p.alive) { this.brake(dt); this.moveAnim(dt); break; }
