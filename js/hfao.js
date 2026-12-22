@@ -51,6 +51,16 @@ C.alphamap_fragment += `
       float mClump = hfNoise(vHfW.xz * .45 + 7.3) * .7 + nz * .3;                       // moss grows in clumps, not as a tint
       float moss = smoothstep(.55, .8, occl * 1.9 + (mClump - .5) * 1.6) * low * smoothstep(.1, .7, gN.y + (1. - gFlat) * .6);
       diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(.5, .68, .3) + vec3(.012, .02, .004), moss * .8);
+      // weathering on upright faces: soot and rain streaks running down from the tops, long and vertical
+      float vert = 1. - gFlat;
+      if (vert > .2) {
+        vec2 tH = normalize(vec2(-gN.z, gN.x) + 1e-4);
+        float s = dot(vHfW.xz, tH);
+        float st = hfNoise(vec2(s * 2.6, vHfW.y * .07)) * .65 + hfNoise(vec2(s * 7.1 + 3., vHfW.y * .2)) * .35;
+        float streak = smoothstep(.44, .74, st) * smoothstep(.4, 2.6, above) * vert;
+        diffuseColor.rgb *= mix(1., .55, streak * .9);
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.06, .95, .84), streak * .35);
+      }
     }
   }
 #endif`;
