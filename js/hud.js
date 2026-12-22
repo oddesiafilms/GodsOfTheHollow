@@ -46,8 +46,10 @@ export class HUD {
     e.pp.parentElement.classList.toggle('show', p.post > 2);
     e.flask.textContent = p.flasks;
     // boss
-    const b = game.boss;
-    const showBoss = b && game.bossActive && b.state !== 'gone';
+    const mini = game.mini && game.mini.alive && game.mini.engaged ? game.mini : null;
+    const b = mini || game.boss;
+    const showBoss = !!mini || (b && game.bossActive && b.state !== 'gone');
+    if (showBoss && this._bossShown !== b) { this._bossShown = b; e.bossName.textContent = b.name; this.bossLagV = 1; }
     e.boss.classList.toggle('hidden', !showBoss);
     if (showBoss) {
       const v = Math.max(0, b.hp01);

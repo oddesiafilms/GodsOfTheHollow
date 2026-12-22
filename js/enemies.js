@@ -6,7 +6,7 @@ import { buildHumanoid, buildHound, Animator, mat } from './rig.js';
 import { CLIPS, HOUND_CLIPS, P, humanoidLoco, houndLoco, gaitRate } from './anims.js';
 import { RULES, yawTo, angleDiff, turnToward, flatDist, inArc, facingAttacker } from './combat.js';
 import { sfx } from './audio.js';
-import { CREATURES, buildCreatureRig, CHOUND_CLIPS, hound2Loco } from './creature.js';
+import { CREATURES, buildCreatureRig, CHOUND_CLIPS, hound2Loco, gorgeLoco, GORGE_CLIPS, GORGE_POSES } from './creature.js';
 
 const RED = new THREE.Color(1, 0.15, 0.08);
 
@@ -401,7 +401,7 @@ export class Hound extends Enemy {
     switch (this.state) {
       case 'idle':
         this.brake(dt); this.anim.update(dt, this.locoBase(dt, 0));
-        if (d < 17 || this.aggro) { this.aggro = true; this.setState('howl', 'howl', { blend: 0.1 }); }
+        if (d < (this.game.mini?.alive ? 7 : 17) || this.aggro) { this.aggro = true; this.setState('howl', 'howl', { blend: 0.1 }); }
         break;
       case 'howl': this.brake(dt); this.face(dt, 4); this.anim.update(dt, this.locoBase(dt, 0)); if (this.t > 1.1) { this.setState('chase'); this.anim.stop(0.2); this.cool = Math.random(); } break;
       case 'chase': {
@@ -429,6 +429,192 @@ export class Hound extends Enemy {
     }
   }
   recoverTime() { return 0.7 + Math.random() * 0.7; }
+}
+
+
+// ======================= The Gorgemaw =======================
+// A slag-fed beast that climbed out of the ember river onto the causeway. Mini-boss: claws and a bite you can parry,
+// a charge and globs of molten slag you must dodge, and a roar that leaves its glowing heart open to the blade.
+const SLAG_HOT = new THREE.Color(1, 0.45, 0.1);
+export class Gorgemaw extends Enemy {
+  constructor(game, spawn) {
+    super(game, spawn);
+    this.isMini = true; this.launchable = false;
+    this.maxHp = 760; this.maxPost = 170; this.postRegen = 9; this.runSpeed = 5.4; this.speedMul = 1; this.radius = 1.15; this.bodyHalf = 1.7;
+    this.name = 'Gorgemaw'; this.title = 'Risen from the Ember River';
+    this.swingWeight = 2.4; this.hurtClip = 'hurt'; this.brokenClip = 'stagger'; this.deathClip = 'death';
+    this.attacks = {
+      claw: { clip: 'claw', wind: 0.75, speed: 1.0, active: [0.44, 0.58], dmg: 36, post: 30, range: 4.4, arc: 120, from: 1.4, lunge: 1.6, track: 3, weight: 2.2, next: 'bite', nextChance: 0.4 },
+      bite: { clip: 'bite', wind: 0.78, speed: 1.0, active: [0.48, 0.64], dmg: 44, post: 34, range: 3.6, arc: 60, from: 2.2, lunge: 3.2, track: 3.2, weight: 2.4 },
+      charge: { clip: 'charge', wind: 0.8, speed: 1.0, active: [0.78, 1.26], dmg: 52, post: 40, range: 2.6, arc: 160, from: 1.6, lunge: 15, leap: true, red: true, track: 2.4, weight: 2.8, knock: 8 },
+      spit: { clip: 'spit', wind: 0.85, speed: 1.0, active: [0.64, 0.7], spit: true, red: true, track: 5 },
+      roar: { clip: 'roar', wind: 0.75, speed: 1.0, active: [0.68, 0.8], dmg: 26, post: 40, shock: 5.6, shockAt: 0.6, red: true, track: 1, weight: 2.6 },
+    };
+    const rig = CREATURES.gorgemaw ? buildCreatureRig('gorgemaw', 6) : null;
+    this.real = !!rig;
+    if (!rig) { this.init(buildHound({ scale: 2.6 }), HOUND_CLIPS); return; }
+    rig.scale = 1.6;   // sizes its warning flashes only
+    this.globs = []; this.pools = [];
+    const geo = new THREE.SphereGeometry(0.32, 12, 8);
+    this.globMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(3.2, 1.3, 0.3), toneMapped: false });
+    this.poolMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.2, 0.75, 0.15), transparent: true, opacity: 0.9, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false });
+    this.poolGeo = new THREE.CircleGeometry(1.25, 28).rotateX(-Math.PI / 2);
+    this.globGeo = geo;
+    this.init(rig, GORGE_CLIPS);
+  }
+  reset() {
+    super.reset();
+    this.state = 'dormant'; this.engaged = false; this.exposedT = 0; this.roarCd = 0; this.spitCd = 3; this.chargeCd = 4; this.cool = 1;
+    if (this.rig?.heart) this.rig.heart.value = 0;
+    for (const g of this.globs || []) g.mesh.removeFromParent(); for (const p of this.pools || []) p.mesh.removeFromParent();
+    this.globs = []; this.pools = [];
+    if (this.real) this.anim.apply(GORGE_POSES.sleep);
+  }
+  locoBase(dt, s) { return this.real ? gorgeLoco(this.phase, s, this.time) : houndLoco(this.phase, s, this.time); }
+  moveAnim(dt) { const sp = Math.hypot(this.vel.x, this.vel.z); this.phase += dt * (2.2 + sp * 0.9); this.anim.update(dt, this.locoBase(dt, sp / this.runSpeed)); }
+  hitPoint() { return this.pos.clone().add(new THREE.Vector3(Math.sin(this.yaw) * 0.9, 1.5, Math.cos(this.yaw) * 0.9)); }
+  mouth() { return this.pos.clone().add(new THREE.Vector3(Math.sin(this.yaw) * 2.9, 1.7, Math.cos(this.yaw) * 2.9)); }
+  recoilsOn(perfect) { return perfect && Math.random() < 0.6; }
+  flinch(hit) {
+    // a beast this size shrugs off most blows; only charged or heavy hits outside its swings make it flinch
+    if (hit.heavy && this.state === 'recover' && Math.random() < 0.4) { this.setState('hurt', 'hurt', { blend: 0.05 }); this.vel.set(hit.dir.x, 0, hit.dir.z); }
+  }
+  receive(hit) {
+    // while it pants after a roar, the molten heart is open: blows bite deep
+    if (this.exposedT > 0 && hit.dmg) {
+      hit = { ...hit, dmg: hit.dmg * 2.2, post: (hit.post || 0) * 1.8 };
+      this.game.fx.sparkBurst(this.hitPoint(), hit.dir, 18, SLAG_HOT, 6);
+    }
+    return super.receive(hit);
+  }
+  finisherHit(p) {
+    if (p) this.lastBlow = { heavy: true, dir: new THREE.Vector3(Math.sin(p.yaw), 0, Math.cos(p.yaw)) };
+    this.hp -= this.maxHp * 0.25; this.post = 0;
+    if (this.hp <= 0) { this.hp = 0; this.die(); return; }
+    this.setState('recover'); this.anim.stop(0.3); this.cool = 1.4;
+  }
+  beginAttack(name) { super.beginAttack(name); this.spat = false; }
+  awaken() {
+    if (this.engaged) return;
+    this.engaged = true; this.aggro = true; this.game.mini = this;
+    this.setState('intro', 'intro', { blend: 0.2 }); this.yaw = yawTo(this.pos, this.player.pos);
+    const G = this.game; sfx.bossRoar(); setTimeout(() => G.fx.addShake(0.7), 1000);
+    G.hud.big(this.name.toUpperCase(), this.title, '', 3);
+  }
+  stBroken(dt) {
+    this.brake(dt, 6); this.anim.update(dt, this.locoBase(dt, 0));
+    if (this.t > 3.0) { this.post = this.maxPost * 0.35; this.setState('chase'); this.anim.stop(0.4); this.cool = 0.8; }
+  }
+  pick(d) {
+    const enraged = this.hp01 < 0.65;
+    if (enraged && this.roarCd <= 0 && d < 8) return 'roar';
+    if (this.chargeCd <= 0 && d > 7 && d < 17 && Math.random() < 0.55) return 'charge';
+    if (this.spitCd <= 0 && d > 5.5 && d < 20) return 'spit';
+    if (d < 4.6) return Math.random() < 0.6 ? 'claw' : 'bite';
+    return null;
+  }
+  think(dt) {
+    const p = this.player, d = this.distP();
+    this.updateSlag(dt);
+    if (this.rig.heart) this.rig.heart.value += ((this.exposedT > 0 ? 1 : this.hp01 < 0.65 ? 0.25 : 0) - this.rig.heart.value) * Math.min(1, dt * 4);
+    this.roarCd -= dt; this.spitCd -= dt; this.chargeCd -= dt;
+    switch (this.state) {
+      case 'dormant':
+        this.brake(dt); this.anim.update(dt, GORGE_POSES.sleep);
+        if (p.alive && (d < 15 || this.aggro)) this.awaken();
+        break;
+      case 'intro': this.brake(dt); this.face(dt, 1.5); this.anim.update(dt, this.locoBase(dt, 0)); if (this.t > 2.7) { this.setState('chase'); this.anim.stop(0.3); this.cool = 0.5; } break;
+      case 'chase': {
+        if (!p.alive) { this.brake(dt); this.moveAnim(dt); break; }
+        this.cool -= dt;
+        const want = this.cool <= 0 ? this.pick(d) : null;
+        if (want) { this.brake(dt, 8); this.beginAttack(want); if (want === 'roar') this.roarCd = 15; if (want === 'spit') this.spitCd = 7 + Math.random() * 3; if (want === 'charge') this.chargeCd = 8 + Math.random() * 3; break; }
+        if (d > 4.2) this.approach(dt, d > 10 ? this.runSpeed : 3.4);
+        else { this.brake(dt, 4); this.face(dt, 2.5); }
+        this.moveAnim(dt);
+        break;
+      }
+      case 'attack':
+        this.stAttack(dt); this.anim.update(dt, this.locoBase(dt, 0));
+        if (this.cur?.spit && !this.spat && this.anim.t >= this.cur.active[0]) { this.spat = true; this.spitSlag(); }
+        if (this.state === 'attack' && this.cur?.name === 'roar' && this.anim.t >= 0.8 && !this.roared) { this.roared = true; sfx.bossRoar(); }
+        break;
+      case 'recover':
+        this.cool -= dt; this.brake(dt, 5); this.face(dt, 2); this.moveAnim(dt);
+        if (this.cool <= 0) this.setState('chase');
+        break;
+      case 'exposed':
+        this.brake(dt, 6); this.anim.update(dt, this.locoBase(dt, 0)); this.exposedT -= dt;
+        if (Math.random() < dt * 14) this.game.fx.emberRise(this.hitPoint(), 1);
+        if (this.exposedT <= 0) { this.exposedT = 0; this.setState('chase'); this.anim.stop(0.4); this.cool = 0.3; }
+        break;
+      case 'hurt': this.brake(dt, 5); this.anim.update(dt, this.locoBase(dt, 0)); if (this.t > 0.45) { this.setState('chase'); this.cool = 0.3; } break;
+      case 'recoil': this.brake(dt, 5); this.anim.update(dt, this.locoBase(dt, 0)); if (this.t > this.recoilT) { this.setState('chase'); this.anim.stop(0.2); this.cool = 0.5; } break;
+      case 'broken': this.stBroken(dt); break;
+      case 'finished': this.anim.update(dt, this.locoBase(dt, 0)); break;
+      default: this.brake(dt, 5); this.anim.update(dt, this.locoBase(dt, 0)); if (this.t > 1) this.setState('chase');
+    }
+  }
+  endAttack(a) {
+    this.roared = false;
+    if (a.name === 'roar' && this.state === 'attack') {   // the roar spends it: it pants with the heart showing
+      this.exposedT = 4.2; this.setState('exposed', 'exposed', { blend: 0.15 });
+      if (!this.game.hints.has('heart')) { this.game.hints.add('heart'); this.game.hud.toast('Its heart is open. Strike now!', 2.6); }
+      return;
+    }
+    super.endAttack(a);
+  }
+  recoverTime() { return 0.8 + Math.random() * 0.7; }
+  // ---------- molten slag ----------
+  spitSlag() {
+    const p = this.player, G = this.game, from = this.mouth();
+    const lead = new THREE.Vector3(p.vel.x, 0, p.vel.z).multiplyScalar(0.55);
+    const side = new THREE.Vector3(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
+    sfx.flame(); G.fx.flash(from, 2.2, 0.25, 0xff8a2a);
+    [0, -2.4, 2.4].forEach((o, i) => {
+      const to = p.pos.clone().add(lead).addScaledVector(side, o + (Math.random() - 0.5) * 0.8).setY(0);
+      G.world.clamp(to, 0.5);
+      const mesh = new THREE.Mesh(this.globGeo, this.globMat); mesh.position.copy(from); G.scene.add(mesh);
+      this.globs.push({ mesh, from: from.clone(), to, t: -i * 0.12, dur: 0.85 + flatDist(from, to) * 0.025 });
+      G.fx.ring(to, 1.5, 0.9, 0xff3a10, 0.25);   // where it will land
+    });
+  }
+  updateSlag(dt) {
+    const G = this.game, p = this.player;
+    for (let i = this.globs.length - 1; i >= 0; i--) {
+      const g = this.globs[i]; g.t += dt; if (g.t < 0) continue;
+      const u = Math.min(1, g.t / g.dur);
+      g.mesh.position.lerpVectors(g.from, g.to, u); g.mesh.position.y = g.from.y * (1 - u) + Math.sin(u * Math.PI) * 3.2;
+      if (Math.random() < 0.7) G.fx.emberRise(g.mesh.position, 1);
+      if (u >= 1) {
+        g.mesh.removeFromParent(); this.globs.splice(i, 1);
+        G.fx.ring(g.to, 2.0, 0.4, 0xff7a2a, 0.4); G.fx.flash(g.to.clone().setY(0.3), 2.4, 0.3, 0xff6a20);
+        G.fx.sparkBurst(g.to.clone().setY(0.2), new THREE.Vector3(0, 1, 0), 20, SLAG_HOT, 6); G.fx.addShake(0.25); sfx.thud();
+        if (p.alive && flatDist(g.to, p.pos) < 1.5 + p.radius && p.y < 0.6) {
+          const dir = new THREE.Vector3(p.pos.x - g.to.x, 0, p.pos.z - g.to.z).normalize();
+          p.receive({ from: this, dmg: 24, post: 20, dir, weight: 1.6, unblockable: true, knock: 4 });
+        }
+        const mesh = new THREE.Mesh(this.poolGeo, this.poolMat.clone()); mesh.position.copy(g.to).setY(0.04); G.scene.add(mesh);
+        this.pools.push({ mesh, p: g.to, t: 4.5, tick: 0 });
+      }
+    }
+    for (let i = this.pools.length - 1; i >= 0; i--) {
+      const q = this.pools[i]; q.t -= dt; q.tick -= dt;
+      q.mesh.material.opacity = Math.min(1, q.t / 1.5) * (0.75 + Math.sin(this.time * 9 + i) * 0.12);
+      if (Math.random() < dt * 6) G.fx.emberRise(q.p.clone().add(new THREE.Vector3((Math.random() - 0.5) * 1.6, 0.05, (Math.random() - 0.5) * 1.6)), 1);
+      // standing in the slag burns
+      if (q.tick <= 0 && p.alive && flatDist(q.p, p.pos) < 1.2 + p.radius * 0.5 && p.y < 0.3 && !p.iframe) {
+        q.tick = 0.5; p.hp -= 7; G.fx.flash(p.pos.clone().setY(0.4), 1, 0.15, 0xff6a20); if (p.hp <= 0) { p.hp = 0; p.die?.(); }
+      }
+      if (q.t <= 0) { q.mesh.removeFromParent(); q.mesh.material.dispose(); this.pools.splice(i, 1); }
+    }
+  }
+  die() {
+    super.die();
+    if (this.rig.heart) this.rig.heart.value = 0;
+    const G = this.game; G.fx.flash(this.hitPoint(), 5, 0.5, 0xff7a2a); G.fx.addShake(0.8); sfx.bossRoar();
+    setTimeout(() => { if (G.mini === this) { G.mini = null; G.hud.big('BEAST FELLED', '', 'gold', 2.6); sfx.felled(false); } }, 1600);
+  }
 }
 
 // ======================= The Hollow Warden =======================

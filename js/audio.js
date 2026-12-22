@@ -19,13 +19,39 @@ export function initAudio() {
   loadSamples();
 }
 
-// Recorded sounds (ElevenLabs). Each falls back to the synthesized version until it has loaded.
-const SAMPLE_FILES = { clash: 'assets/sfx/clash.mp3' };
+// Recorded sounds (shared with the Erde Rhelm game). Each falls back to the synthesized version until it has loaded.
+const SAMPLE_FILES = Object.fromEntries(['block', 'parry', 'swing', 'swing_heavy', 'hit_flesh', 'hit_slice1', 'hit_slice2', 'heavy_hit', 'hit_armor', 'dodge',
+  'hurt1', 'hurt2', 'death', 'felled', 'great_felled', 'wind', 'unsheath'].map(k => [k, `assets/sfx/${k}.mp3`]));
 const SAMPLES = {};
 function loadSamples() {
   for (const [k, url] of Object.entries(SAMPLE_FILES))
-    fetch(url).then(r => r.ok ? r.arrayBuffer() : Promise.reject()).then(b => ctx.decodeAudioData(b)).then(buf => { SAMPLES[k] = buf; }).catch(() => {});
+    fetch(url).then(r => r.ok ? r.arrayBuffer() : Promise.reject()).then(b => ctx.decodeAudioData(b)).then(buf => { SAMPLES[k] = buf; if (k === 'wind') startWind(); }).catch(() => {});
 }
+// a real wind bed under everything (replaces most of the synthesized hiss)
+let wind = null;
+function startWind() {
+  if (wind || !SAMPLES.wind) return;
+  const src = ctx.createBufferSource(); src.buffer = SAMPLES.wind; src.loop = true;
+  const g = ctx.createGain(); g.gain.value = 0; g.gain.setTargetAtTime(0.32, ctx.currentTime, 2);
+  src.connect(g); g.connect(master); src.start(); wind = { src, g };
+  if (ambience) ambience.g.gain.setTargetAtTime(0.015, ctx.currentTime, 2);
+}
+// streamed music (only the boss theme for now)
+let music = null;
+export function playMusic(name, vol = 0.45) {
+  if (!ctx) return;
+  stopMusic(0.5);
+  const el = new Audio(`assets/sfx/${name}.mp3`); el.loop = true; el.crossOrigin = 'anonymous';
+  const src = ctx.createMediaElementSource(el), g = ctx.createGain(); g.gain.value = 0;
+  src.connect(g); g.connect(master); g.gain.setTargetAtTime(vol, ctx.currentTime, 1.2);
+  el.play().catch(() => {}); music = { el, g };
+}
+export function stopMusic(fade = 2) {
+  if (!music || !ctx) return;
+  const m = music; music = null; m.g.gain.setTargetAtTime(0, ctx.currentTime, fade / 3);
+  setTimeout(() => { m.el.pause(); m.el.src = ''; }, fade * 1000 + 200);
+}
+const pick = (...k) => k[Math.floor(Math.random() * k.length)];
 // play a recording with a little pitch and level variety so repeats never sound identical
 function sample(name, { gain = 1, rate = 1, vary = 0.08, when = 0 } = {}) {
   if (!ctx || !SAMPLES[name]) return false;
@@ -67,29 +93,31 @@ function tone(freq, dur, { type = 'sine', gain = 0.3, when = 0, slide = 1, attac
 
 export const sfx = {
   swing(weight = 1) {   // whoosh, heavier = lower and longer
+    if (sample(weight > 1.4 ? 'swing_heavy' : 'swing', { gain: 0.55 + 0.1 * Math.min(weight, 2), rate: 1.08 - Math.min(weight, 2.5) * 0.08 })) return;
     noise(0.18 + 0.12 * weight, { f0: 2400 / weight, f1: 500 / weight, q: 1.4, gain: 0.25 + 0.1 * weight, attack: 0.04 });
   },
   hitFlesh(weight = 1) {  // ash-flesh impact: thump plus crunch
+    if (sample(pick('hit_slice1', 'hit_slice2', 'hit_flesh'), { gain: 0.85 })) { if (weight > 1.3) sample('heavy_hit', { gain: 0.55 * Math.min(weight, 2), rate: 0.95 }); return; }
     tone(90 / weight, 0.16, { type: 'sine', gain: 0.5, slide: 0.5 });
     noise(0.12, { type: 'lowpass', f0: 1800, f1: 300, gain: 0.5 });
     noise(0.25, { type: 'highpass', f0: 3000, f1: 2000, gain: 0.08, when: 0.02 });
   },
   block() {
-    if (sample('clash', { gain: 0.6, rate: 0.85 })) return;
+    if (sample('block', { gain: 0.8 })) return;
     tone(420, 0.25, { type: 'triangle', gain: 0.18 }); tone(630, 0.2, { type: 'square', gain: 0.05 });
     noise(0.1, { f0: 3000, f1: 1500, q: 2, gain: 0.3 });
   },
   parry(perfect) {     // bright ringing clang
-    if (sample('clash', { gain: perfect ? 1 : 0.8, rate: perfect ? 1.1 : 1 })) { if (perfect) tone(1960, 0.9, { gain: 0.05 }); tone(140, 0.2, { gain: 0.3, slide: 0.6 }); return; }
+    if (sample('parry', { gain: perfect ? 1 : 0.8, rate: perfect ? 1.06 : 0.96, vary: 0.03 })) { if (perfect) tone(1960, 0.9, { gain: 0.04 }); return; }
     const base = perfect ? 980 : 760;
     [1, 2.76, 5.4, 8.9].forEach((m, i) => tone(base * m, perfect ? 1.1 : 0.6, { type: 'sine', gain: 0.22 / (i + 1) }));
     noise(0.08, { f0: 6000, f1: 3000, q: 1, gain: 0.5 });
     tone(140, 0.2, { gain: 0.35, slide: 0.6 });
   },
-  playerHurt() { tone(160, 0.25, { type: 'sawtooth', gain: 0.12, slide: 0.5 }); noise(0.2, { type: 'lowpass', f0: 900, f1: 200, gain: 0.45 }); },
-  dodge() { noise(0.25, { type: 'lowpass', f0: 700, f1: 200, gain: 0.25, attack: 0.03 }); },
-  postureBreak() { tone(220, 0.6, { type: 'triangle', gain: 0.3, slide: 0.5 }); noise(0.5, { type: 'lowpass', f0: 2500, f1: 200, gain: 0.4 }); },
-  finisher() { tone(60, 0.8, { gain: 0.6, slide: 0.5 }); noise(0.6, { type: 'lowpass', f0: 3000, f1: 100, gain: 0.6 }); },
+  playerHurt() { if (sample(pick('hurt1', 'hurt2'), { gain: 0.8 })) { sample('hit_armor', { gain: 0.35 }); return; } tone(160, 0.25, { type: 'sawtooth', gain: 0.12, slide: 0.5 }); noise(0.2, { type: 'lowpass', f0: 900, f1: 200, gain: 0.45 }); },
+  dodge() { if (sample('dodge', { gain: 0.6 })) return; noise(0.25, { type: 'lowpass', f0: 700, f1: 200, gain: 0.25, attack: 0.03 }); },
+  postureBreak() { sample('heavy_hit', { gain: 0.8, rate: 0.85 }); tone(220, 0.6, { type: 'triangle', gain: 0.3, slide: 0.5 }); noise(0.5, { type: 'lowpass', f0: 2500, f1: 200, gain: 0.4 }); },
+  finisher() { sample('heavy_hit', { gain: 1, rate: 0.8 }); sample(pick('hit_slice1', 'hit_slice2'), { gain: 0.8, when: 0.05 }); tone(60, 0.8, { gain: 0.6, slide: 0.5 }); noise(0.6, { type: 'lowpass', f0: 3000, f1: 100, gain: 0.6 }); },
   glint() { tone(2600, 0.18, { gain: 0.05 }); tone(3900, 0.12, { gain: 0.03, when: 0.02 }); },
   telegraph() { tone(300, 0.35, { type: 'sawtooth', gain: 0.07, slide: 1.8 }); tone(310, 0.35, { type: 'sawtooth', gain: 0.07, slide: 1.8 }); },
   flame() { noise(0.9, { type: 'lowpass', f0: 400, f1: 4000, gain: 0.55, attack: 0.05 }); tone(70, 0.9, { gain: 0.5, slide: 0.6 }); },
@@ -98,7 +126,9 @@ export const sfx = {
   slam() { tone(45, 1.0, { gain: 0.7, slide: 0.6 }); noise(0.8, { type: 'lowpass', f0: 1500, f1: 60, gain: 0.7 }); },
   bossRoar() { tone(70, 1.6, { type: 'sawtooth', gain: 0.15, slide: 0.7, attack: 0.2 }); noise(1.6, { type: 'bandpass', f0: 300, f1: 120, q: 3, gain: 0.4, attack: 0.2 }); },
   shrine() { [392, 494, 587, 784].forEach((f, i) => tone(f, 1.4, { gain: 0.07, when: i * 0.12, attack: 0.05 })); },
-  death() { tone(110, 2.0, { type: 'triangle', gain: 0.25, slide: 0.5, attack: 0.1 }); },
+  death() { if (sample('death', { gain: 0.9, vary: 0 })) return; tone(110, 2.0, { type: 'triangle', gain: 0.25, slide: 0.5, attack: 0.1 }); },
+  felled(great) { sample(great ? 'great_felled' : 'felled', { gain: 0.8, vary: 0 }); },
+  unsheath() { sample('unsheath', { gain: 0.6 }); },
   thud() { noise(0.28, { type: 'lowpass', f0: 380, f1: 55, gain: 0.55, attack: 0.004 }); },
   crumble() { noise(0.6, { type: 'lowpass', f0: 1200, f1: 100, gain: 0.35, attack: 0.02 }); },
 };
@@ -131,6 +161,7 @@ export function setRiver(near) {   // 0 far .. 1 standing on the bank
 }
 export function setWind(gust) {   // swell the wind with the gusts that bend the grass
   if (!ambience || !ctx) return;
+  if (wind) { wind.g.gain.setTargetAtTime(0.24 + gust * 0.3, ctx.currentTime, 0.8); ambience.g.gain.setTargetAtTime(0.01 + gust * 0.02, ctx.currentTime, 0.6); return; }
   ambience.g.gain.setTargetAtTime(0.04 + gust * 0.07, ctx.currentTime, 0.6);
 }
 

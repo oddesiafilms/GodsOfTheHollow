@@ -22,12 +22,12 @@ import { loadSkins } from './skin.js';
 import { loadCreatures } from './creature.js';
 import { FX } from './fx.js';
 import { Player } from './player.js';
-import { Footman, Hound, Warden } from './enemies.js';
+import { Footman, Hound, Warden, Gorgemaw } from './enemies.js';
 import { Tokens, DIFFICULTY, yawTo, flatDist, angleDiff } from './combat.js';
 import { HUD } from './hud.js';
 import { CLIPS } from './anims.js';
 import { LINES } from './story.js';
-import { initAudio, sfx, setTension, setRiver, setWind } from './audio.js';
+import { initAudio, sfx, setTension, setRiver, setWind, playMusic, stopMusic } from './audio.js';
 import { LAYOUT as _L } from './world.js';
 import { UI, store } from './ui.js';
 import { Story, setObjective } from './story.js';
@@ -90,10 +90,12 @@ class Game {
       // the first two: soldiers still keeping watch, one kneeling in prayer
       { T: Footman, x: -1.8, z: -24, yaw: 0, kneel: true },
       { T: Footman, x: 2.6, z: -30, yaw: 0.3, hood: true },
-      // the hounds that feed on the fallen
-      { T: Hound, x: -2.4, z: -50, yaw: 0 },
-      { T: Hound, x: 2.4, z: -53, yaw: 0 },
-      { T: Footman, x: 0.2, z: -60, yaw: 0, sergeant: true },
+      // the beast that climbed out of the ember river, asleep across the causeway
+      { T: Gorgemaw, x: 0, z: -44, yaw: 0 },
+      // the hounds that feed on what it leaves
+      { T: Hound, x: -2.4, z: -57, yaw: 0 },
+      { T: Hound, x: 2.4, z: -60, yaw: 0 },
+      { T: Footman, x: 0.2, z: -66, yaw: 0, sergeant: true },
       // last guard before the plaza
       { T: Footman, x: -2.2, z: -84, yaw: 0, hood: true },
       { T: Footman, x: 2.4, z: -87, yaw: 0, kneel: true },
@@ -265,6 +267,7 @@ class Game {
   onEnemyDeath(e) {
     if (this.lockTarget === e) this.lockTarget = null;
     if (e === this.boss) this.onBossDefeated();
+    if (e.isMini) e.felled = true;
   }
   onBossPhase2(b) {
     b.enterPhase2Visuals();
@@ -274,7 +277,7 @@ class Game {
     setTension(1);
   }
   onBossDefeated() {
-    this.bossDefeated = true; this.bossActive = false;
+    this.bossDefeated = true; this.bossActive = false; stopMusic(3); setTimeout(() => sfx.felled(true), 900);
     this.slowmo(0.25, 1.4);
     setTimeout(() => {
       this.hud.big('WARDEN FALLEN', 'The causeway is open', '', 5);
@@ -303,9 +306,10 @@ class Game {
   respawn() {
     this.placeAtCheckpoint();
     this.tokens.clear();
-    for (const e of this.enemies) { if (e === this.boss && this.bossDefeated) continue; e.reset(); }
+    for (const e of this.enemies) { if ((e === this.boss && this.bossDefeated) || (e.isMini && e.felled)) continue; e.reset(); }
+    this.mini = null;
     if (this.bossDefeated) { this.boss.state = 'gone'; this.boss.root.visible = false; this.boss.alive = false; }
-    this.bossActive = false; this.world.setFogGate(false); this.world.fogGate.material.uniforms.op.value = 0;
+    this.bossActive = false; this.world.setFogGate(false); this.world.fogGate.material.uniforms.op.value = 0; stopMusic(1.5);
     if (!this.bossDefeated) setObjective('Cross the Causeway of Ash and reach the capital');
     if (!this.bossDefeated) for (const f of this.world.braziers) this.world.setFlame(f, false);
     this.hud.clearCaptions(); setTension(0);
@@ -444,7 +448,7 @@ class Game {
   }
 
   beginBoss() {
-    this.bossActive = true; this.world.setFogGate(true);
+    this.bossActive = true; this.world.setFogGate(true); playMusic('music_boss');
     this.lockTarget = null; this.player.setState('cutscene'); this.player.vel.set(0, 0, 0);
     this.introT = 3.4; this.boss.awaken(); setTension(0.8); setObjective('Defeat the Hollow Warden');
     this.hud.big(this.boss.name.toUpperCase(), this.boss.title, '', 3.2);
@@ -475,7 +479,7 @@ class Game {
         if (Math.abs(angleDiff(this.camYaw, want)) < 0.02) this.camYawSnap = false;
       }
     }
-    let dist = this.bossActive ? 6.8 : 5.4;
+    let dist = this.bossActive || (this.mini && this.mini.alive) ? 6.8 : 5.4;
     if (this.zoomT > 0) { this.zoomT -= dt; dist *= 0.72; }
     this.camDist += (dist - this.camDist) * Math.min(1, dt * 3);
     const look = p.pos.clone().setY(1.55);
@@ -519,7 +523,7 @@ class Game {
   render() { if (this.quality === 'high') this.composer.render(); else this.renderer.render(this.scene, this.camera); }
 }
 
-Promise.all([loadTerrainData(), loadKit(), loadScans(), loadChars(), loadSkins(), loadCreatures()]).then(() => { try { new Game(); }
+Promise.all([loadTerrainData(), loadKit(), loadScans(), loadChars(), loadSkins(), loadCreatures({ hound: 'assets/chars/ash_hound.glb', gorgemaw: 'assets/chars/gorgemaw.glb' })]).then(() => { try { new Game(); }
 catch (e) {
   document.getElementById('loading').textContent = 'Could not start: ' + e.message;
   console.error(e);
