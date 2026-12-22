@@ -378,6 +378,12 @@ export class Player {
 
   checkHits(a) {
     const g = this.game;
+    // barrels and crates in the swing splinter
+    for (const b of g.world.breakables || []) {
+      if (b.broken || Math.abs(b.x - this.pos.x) > 4 || Math.abs(b.z - this.pos.z) > 4) continue;
+      if (!inArc(this.pos, this.yaw, new THREE.Vector3(b.x, 0, b.z), a.range + 0.2, a.arc, b.r)) continue;
+      g.world.smash(b, new THREE.Vector3(b.x - this.pos.x, 0, b.z - this.pos.z).normalize(), g); sfx.thud(); sfx.block();
+    }
     for (const e of g.enemies) {
       if (!e.alive || this.hitSet.has(e) || !e.hittable) continue;
       if (Math.abs((e.y || 0) - this.y) > (a.air ? 2.2 : 1.6)) continue;

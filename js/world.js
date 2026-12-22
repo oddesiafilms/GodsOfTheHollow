@@ -464,10 +464,10 @@ export class World {
     for (let i = 0; i < 8; i++) { const [x, z] = ring(8, P.r - 2.5); shields.push({ x, y: 0.02, z, rx: -1.35 + r() * 0.3, ry: r() * 6.28, s: 0.85 + r() * 0.2 }); }
     for (let i = 0; i < 34; i++) { const [x, z] = ring(7, P.r - 1); rubble[i % 2].push({ x, y: -0.06, z, s: 0.12 + r() * 0.26, ry: r() * 6.28, rx: r() * 0.6, rz: r() * 0.6 }); }
     for (let i = 0; i < 7; i++) { const a = (r() - 0.5) * 2.2 + (i % 2 ? Math.PI : 0), d = P.r - 2.2, x = P.x + Math.sin(a) * d, z = P.z + Math.cos(a) * d;
-      if (z > P.z + 12) continue; stores[i % 2].push({ x, y: 0, z, ry: r() * 6.28, rz: r() < 0.4 ? 1.4 : 0, s: 0.75 + r() * 0.2 }); this.obstacles.push({ x, z, r: 0.6 }); }
+      if (z > P.z + 12) continue; stores[i % 2].push({ x, y: 0, z, ry: r() * 6.28, rz: r() < 0.4 ? 1.4 : 0, s: 0.75 + r() * 0.2 }); }
     placeScan(this.scene, 'kite_shield', shields);
     placeScan(this.scene, 'rock_07', rubble[0]); placeScan(this.scene, 'rock_09', rubble[1]);
-    placeScan(this.scene, 'wooden_barrels_01', stores[0]); placeScan(this.scene, 'wooden_crate_01', stores[1]);
+    this.breakable('wooden_barrels_01', stores[0], 0.6); this.breakable('wooden_crate_01', stores[1], 0.6);
     // ash and soot drifted against the walls, pillars and paving edges
     const drifts = [];
     for (let i = 0; i < 70; i++) { const [x, z] = ring(P.r - 5, P.r + 1); drifts.push([x, z, 2 + r() * 3.5, r()]); }
@@ -476,6 +476,22 @@ export class World {
     for (let i = 0; i < 120; i++) { const sx = r() < 0.5 ? -1 : 1, z = 6 - r() * 100; drifts.push([sx * (LAYOUT.deckHalfW - 0.6 - r() * 1.6), z, 1.6 + r() * 2.6, r()]); }
     for (let i = 0; i < 40; i++) drifts.push([(r() - 0.5) * 9, 6 - r() * 100, 1.2 + r() * 2, r() * 0.4]);
     this.ashDrifts(drifts, r);
+  }
+  // wooden stores that splinter when struck: each one is its own little draw so it can vanish
+  breakable(name, items, obstacleR = 0) {
+    this.breakables ||= [];
+    for (const it of items) {
+      const meshes = placeScan(this.scene, name, [it]);
+      if (obstacleR) this.obstacles.push(it._ob = { x: it.x, z: it.z, r: obstacleR });
+      this.breakables.push({ meshes, x: it.x, z: it.z, y: it.y || 0, r: 0.55 * (it.s ?? 1), ob: it._ob, broken: false });
+    }
+  }
+  smash(b, dir, game) {
+    b.broken = true; for (const m of b.meshes) m.visible = false;
+    if (b.ob) b.ob.r = 0;
+    const p = new THREE.Vector3(b.x, b.y + 0.5, b.z), wood = new THREE.Color(0.32, 0.22, 0.13);
+    game.fx.ashBurst(p, 26, wood, 4); game.fx.sparkBurst(p, dir, 10, new THREE.Color(0.5, 0.34, 0.2), 5);
+    game.fx.addShake(0.2); game.hitstop(0.04);
   }
   // soft grey-black drifts painted on the ground (one instanced draw)
   ashDrifts(list, r) {
@@ -684,8 +700,8 @@ export class World {
     for (let i = 0; i < 110; i++) { const side = r() < 0.5 ? -1 : 1; rub[i % 3].push({ x: side * (LAYOUT.deckHalfW - 0.7 - r() * 0.9), y: 0, z: 4 - r() * 100, s: 0.08 + r() * r() * 0.3, ry: r() * 6.28, rx: r() * 0.6, rz: r() * 0.6 }); }
     this.boulders(rub, false);
     // the ferry landing: barrels, crates and nets left by people who never came back
-    placeScan(this.scene, 'wooden_barrels_01', [{ x: -2.6, y: 0, z: 18.4, ry: 2.6, s: 0.85 }, { x: 9.5, y: heightAt(9.5, 15), z: 15, ry: 0.7, s: 0.7 }]);
-    placeScan(this.scene, 'wooden_crate_01', [{ x: 1.4, y: 0, z: 19.2, ry: 0.4 }, { x: 1.9, y: 0, z: 19.9, ry: 1.2 }, { x: 1.6, y: 0.4, z: 19.5, ry: 0.9 }, { x: -6.4, y: heightAt(-6.4, 17), z: 17, ry: 2.1 }]);
+    this.breakable('wooden_barrels_01', [{ x: -2.6, y: 0, z: 18.4, ry: 2.6, s: 0.85 }, { x: 9.5, y: heightAt(9.5, 15), z: 15, ry: 0.7, s: 0.7 }]);
+    this.breakable('wooden_crate_01', [{ x: 1.4, y: 0, z: 19.2, ry: 0.4 }, { x: 1.9, y: 0, z: 19.9, ry: 1.2 }, { x: 1.6, y: 0.4, z: 19.5, ry: 0.9 }, { x: -6.4, y: heightAt(-6.4, 17), z: 17, ry: 2.1 }]);
     this.obstacles.push({ x: -2.6, z: 18.4, r: 1.4 }, { x: 1.6, z: 19.5, r: 0.8 });
     // a toppled pillar lying across the left lane, broken into drums, with rubble around it
     placeKit(this.scene, 'pillar', [{ x: -3.2, y: 0.55, z: -18.6, rz: Math.PI / 2 - 0.04, ry: 0.35, rx: 0.02 }]);
