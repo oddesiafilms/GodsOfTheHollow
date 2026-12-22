@@ -6,6 +6,7 @@ import { buildHumanoid, buildHound, Animator, mat } from './rig.js';
 import { CLIPS, HOUND_CLIPS, P, humanoidLoco, houndLoco, gaitRate } from './anims.js';
 import { RULES, yawTo, angleDiff, turnToward, flatDist, inArc, facingAttacker } from './combat.js';
 import { sfx, playMusic, stopMusic } from './audio.js';
+import { setObjective } from './story.js';
 import { CREATURES, buildCreatureRig, CHOUND_CLIPS, hound2Loco, houndFeed, gorgeLoco, GORGE_CLIPS, GORGE_POSES } from './creature.js';
 
 const RED = new THREE.Color(1, 0.15, 0.08);
@@ -546,6 +547,7 @@ export class Gorgemaw extends Enemy {
     this.setState('intro', 'intro', { blend: 0.2 }); this.yaw = yawTo(this.pos, this.player.pos);
     const G = this.game; sfx.bossRoar(); setTimeout(() => G.fx.addShake(0.7), 1000); playMusic('music_battle', 0.4);
     G.hud.big(this.name.toUpperCase(), this.title, '', 3);
+    this.prevObjective = document.getElementById('objText')?.textContent || ''; setObjective('Slay the Gorgemaw');
   }
   stBroken(dt) {
     this.brake(dt, 6); this.anim.update(dt, this.locoBase(dt, 0));
@@ -659,7 +661,7 @@ export class Gorgemaw extends Enemy {
     super.die();
     if (this.rig.heart) this.rig.heart.value = 0; stopMusic(3);
     const G = this.game; G.fx.flash(this.hitPoint(), 5, 0.5, 0xff7a2a); G.fx.addShake(0.8); sfx.bossRoar();
-    setTimeout(() => { if (G.mini === this) { G.mini = null; G.hud.big('BEAST FELLED', 'Its ember heart warms your flask: +1 Flask', 'gold', 3.2); sfx.felled(false);
+    setTimeout(() => { if (G.mini === this) { G.mini = null; G.hud.big('BEAST FELLED', 'Its ember heart warms your flask: +1 Flask', 'gold', 3.2); sfx.felled(false); if (this.prevObjective) setObjective(this.prevObjective);
       const p = G.player; if (!this.rewarded) { this.rewarded = true; p.bonusFlasks = (p.bonusFlasks || 0) + 1; p.maxFlasks += 1; p.flasks = Math.min(p.maxFlasks, p.flasks + 1); } } }, 1600);
   }
 }

@@ -310,6 +310,7 @@ class Game {
     this.placeAtCheckpoint();
     this.tokens.clear();
     for (const e of this.enemies) { if ((e === this.boss && this.bossDefeated) || (e.isMini && e.felled)) continue; e.reset(); }
+    if (this.mini && this.mini.prevObjective) setObjective(this.mini.prevObjective);
     this.mini = null;
     if (this.bossDefeated) { this.boss.state = 'gone'; this.boss.root.visible = false; this.boss.alive = false; }
     this.bossActive = false; this.world.setFogGate(false); this.world.fogGate.material.uniforms.op.value = 0; stopMusic(1.5);
