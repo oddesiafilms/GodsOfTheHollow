@@ -299,7 +299,7 @@ class Game {
   placeAtCheckpoint(initial = false) {
     const c = this.checkpoint;
     const pos = c.id === 'start' ? new THREE.Vector3(LAYOUT.spawn.x, 0, LAYOUT.spawn.z) : new THREE.Vector3(c.x - 1.6, 0, c.z - 1.6);
-    this.player.reset(pos, Math.PI);
+    this.player.reset(pos, Math.PI); this.player.wounds?.clear();
     this.camYaw = 0; this.camPitch = 0.28;
     this.camLook.copy(pos).setY(1.5);
   }
@@ -441,7 +441,7 @@ class Game {
   rest(s) {
     this.checkpoint = s; sfx.shrine();
     this.hud.big('RESTED', 'The road remembers. So do its dead.', '', 2.4);
-    const p = this.player; p.hp = p.maxHp; p.flasks = p.maxFlasks; p.st = p.maxSt; p.post = 0;
+    const p = this.player; p.hp = p.maxHp; p.flasks = p.maxFlasks; p.st = p.maxSt; p.post = 0; p.wounds?.clear();
     this.tokens.clear();
     for (const e of this.enemies) if (e !== this.boss) e.reset();
     this.fx.emberRise(p.pos, 30);

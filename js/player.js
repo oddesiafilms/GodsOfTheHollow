@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { buildHumanoid, Animator } from './rig.js';
 import { dressRig } from './skin.js';
+import { enableWounds } from './wounds.js';
 import { CLIPS, P, humanoidLoco, gaitRate } from './anims.js';
 import { RULES, yawTo, angleDiff, turnToward, flatDist, inArc, facingAttacker } from './combat.js';
 import { sfx } from './audio.js';
@@ -43,6 +44,11 @@ export class Player {
     this.root = this.rig.root; game.scene.add(this.root);
     this.trail = game.fx.trail(0xffe6b8);
     this.bladeBlood = game.blood.coatBlade(this.rig.weapon);
+    // blows leave blood on his armour until he rests at a shrine
+    if (this.rig.skin) {
+      this.wounds = enableWounds(this.rig.skin.model, Object.values(this.rig.skin.bones));
+      if (this.wounds && this.rig.afterPose) { const ap = this.rig.afterPose, w = this.wounds; this.rig.afterPose = () => { ap(); w.update(); }; }
+    }
     this.radius = 0.42;
     this.maxHp = 200; this.maxSt = 100; this.maxPost = 100;
     this.reset(new THREE.Vector3(0, 0, 0), Math.PI);
@@ -648,6 +654,11 @@ export class Player {
     this.hp -= dmg; this.post = Math.min(this.maxPost, this.post + hit.post * 0.4); this.lastPostHit = this.time;
     g.fx.ashBurst(this.pos.clone().setY(1.2 + this.y), 8, new THREE.Color(0.45, 0.1, 0.08), 3);
     g.blood.spray(this.pos.clone().setY(1.15 + this.y), hit.dir, 0.45 + hit.weight * 0.2);
+    if (this.wounds) {   // open a wound on the side the blow came from
+      const at = this.pos.clone().addScaledVector(hit.dir, -0.22).setY(this.y + 0.95 + Math.random() * 0.5);
+      at.x += (Math.random() - 0.5) * 0.25; at.z += (Math.random() - 0.5) * 0.25;
+      this.wounds.add(at, hit.dir, Math.min(1.4, hit.weight || 1), false);
+    }
     sfx.playerHurt(); g.hitstop(0.07); g.fx.addShake(0.45 + hit.weight * 0.1); g.hud.damageFlash();
     if (navigator.vibrate && g.vibrate) try { navigator.vibrate(40); } catch (e) { }
     if (this.hp <= 0) { this.hp = 0; this.root.visible = true; this.die(); return 'killed'; }
