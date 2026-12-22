@@ -128,6 +128,10 @@ export class Player {
       if (d < m && d > 0.001) { const push = (m - d); this.pos.x += dx / d * push * 0.7; this.pos.z += dz / d * push * 0.7; e.pos.x -= dx / d * push * 0.3; e.pos.z -= dz / d * push * 0.3; }
     }
     this.root.position.set(this.pos.x, this.y, this.pos.z); this.root.rotation.y = this.yaw;
+    // a bloody blade drips now and then (and slowly dries)
+    const bb = this.bladeBlood?.uBlood;
+    if (bb && bb.value > 0.25 && this.trail._tip && Math.random() < dt * (0.6 + bb.value * 2.2)) this.game.blood.emit(this.trail._tip.clone().lerp(this.trail._base, 0.15), new THREE.Vector3(0, -0.4, 0), 0.025 + Math.random() * 0.015);
+    if (bb) bb.value = Math.max(0, bb.value - dt * 0.004);
     this.applySpin();
     this.updateCape(dt);
     this.trail._base = this.rig.weapon.userData.base.getWorldPosition(this.trail._base || new THREE.Vector3());
@@ -182,7 +186,8 @@ export class Player {
     } else if (face && sp > 0.3) this.yaw = turnToward(this.yaw, Math.atan2(this.vel.x, this.vel.z), dt * 13);
     const s01 = Math.min(1, sp / RUN);
     this.phase += dt * gaitRate(sp, RUN);
-    if (sp > 1 && Math.floor(this.phase / Math.PI) !== this.lastStepPhase) { this.lastStepPhase = Math.floor(this.phase / Math.PI); sfx.step(false, sp); }
+    if (sp > 1 && Math.floor(this.phase / Math.PI) !== this.lastStepPhase) { this.lastStepPhase = Math.floor(this.phase / Math.PI); sfx.step(false, sp);
+      if (sp > 3.6) { const f = this.pos.clone().add(new THREE.Vector3(Math.sin(this.yaw) * 0.25, 0.05, Math.cos(this.yaw) * 0.25)); for (let k = 0; k < 3; k++) this.game.fx.dust.emit(f, new THREE.Vector3((Math.random() - 0.5) * 0.8, 0.25 + Math.random() * 0.35, (Math.random() - 0.5) * 0.8), new THREE.Color(0.3, 0.28, 0.26).multiplyScalar(0.8 + Math.random() * 0.4), 0.5 + Math.random() * 0.4, 1.2, 2.5); } }
     const stance = this.state === 'guard' ? P.block : P.ready;
     this.locoPose = humanoidLoco(this.phase, s01, stance, strafeDir, this.time);
     // body language: lean into a start, rock back on a stop, bank into turns
