@@ -482,7 +482,28 @@ export class Gorgemaw extends Enemy {
     this.globs = []; this.pools = [];
     const geo = new THREE.SphereGeometry(0.32, 12, 8);
     this.globMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(3.2, 1.3, 0.3), toneMapped: false });
-    this.poolMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.2, 0.75, 0.15), transparent: true, opacity: 0.9, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false });
+    // a splash of slag: a ragged puddle of cooling crust split by glowing cracks; uHeat falls as it cools
+    this.poolMat = new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2,
+      uniforms: { uHeat: { value: 1 }, uSeed: { value: 0 }, uT: { value: 0 } },
+      vertexShader: 'varying vec2 vP; void main(){ vP = position.xz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
+      fragmentShader: `varying vec2 vP; uniform float uHeat, uSeed, uT;
+        float sh(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        float sn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(sh(i), sh(i + vec2(1, 0)), f.x), mix(sh(i + vec2(0, 1)), sh(i + vec2(1, 1)), f.x), f.y); }
+        vec2 sc(vec2 x){ vec2 i = floor(x), f = fract(x); float d1 = 8., d2 = 8.;
+          for (int a = -1; a <= 1; a++) for (int b = -1; b <= 1; b++) { vec2 g = vec2(float(a), float(b)), o = vec2(sh(i + g + uSeed), sh(i + g + uSeed + 7.)); vec2 r = g + o - f; float d = dot(r, r); if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) d2 = d; }
+          return vec2(sqrt(d1), sqrt(d2)); }
+        void main(){
+          float r = length(vP) / 1.25, a = atan(vP.y, vP.x);
+          float rim = .78 + sn(vec2(a * 2.2, uSeed)) * .3;                                   // ragged splash outline
+          float mask = 1. - smoothstep(rim - .12, rim, r); if (mask <= 0.) discard;
+          vec2 wp = vP * 2.2 + (vec2(sn(vP * 1.7 + uSeed), sn(vP * 1.7 + uSeed + 3.)) - .5) * 1.1; vec2 c = sc(wp); float gap = c.y - c.x;
+          float crack = (1. - smoothstep(.0, .055, gap)) + exp(-gap * 14.) * .3;
+          float hot = clamp(crack * (.4 + uHeat * .9) + uHeat * uHeat * .5 * (1. - r), 0., 1.) * (.85 + .15 * sin(uT * 3. + vP.x * 4.));
+          vec3 crust = vec3(.012, .01, .009) + vec3(.05, .012, .0) * uHeat * (1. - r);
+          vec3 glow = mix(vec3(.7, .1, .01), vec3(1.4, .6, .15), hot) * 1.6;
+          gl_FragColor = vec4(mix(crust, glow, hot * uHeat), mask * (.9 * min(1., uHeat * 3. + .35))); }`,
+    });
     this.poolGeo = new THREE.CircleGeometry(1.25, 28).rotateX(-Math.PI / 2);
     this.globGeo = geo;
     this.init(rig, GORGE_CLIPS);
@@ -619,13 +640,13 @@ export class Gorgemaw extends Enemy {
           const dir = new THREE.Vector3(p.pos.x - g.to.x, 0, p.pos.z - g.to.z).normalize();
           p.receive({ from: this, dmg: 24, post: 20, dir, weight: 1.6, unblockable: true, knock: 4 });
         }
-        const mesh = new THREE.Mesh(this.poolGeo, this.poolMat.clone()); mesh.position.copy(g.to).setY(0.04); G.scene.add(mesh);
+        const mesh = new THREE.Mesh(this.poolGeo, this.poolMat.clone()); mesh.material.uniforms.uSeed.value = Math.random() * 50; mesh.position.copy(g.to).setY(0.04); mesh.rotation.y = Math.random() * 6.28; G.scene.add(mesh);
         this.pools.push({ mesh, p: g.to, t: 4.5, tick: 0 });
       }
     }
     for (let i = this.pools.length - 1; i >= 0; i--) {
       const q = this.pools[i]; q.t -= dt; q.tick -= dt;
-      q.mesh.material.opacity = Math.min(1, q.t / 1.5) * (0.75 + Math.sin(this.time * 9 + i) * 0.12);
+      q.mesh.material.uniforms.uHeat.value = Math.min(1, q.t / 4.5) ** 0.8; q.mesh.material.uniforms.uT.value = this.time;
       if (Math.random() < dt * 6) G.fx.emberRise(q.p.clone().add(new THREE.Vector3((Math.random() - 0.5) * 1.6, 0.05, (Math.random() - 0.5) * 1.6)), 1);
       // standing in the slag burns
       if (q.tick <= 0 && p.alive && flatDist(q.p, p.pos) < 1.2 + p.radius * 0.5 && p.y < 0.3 && !p.iframe) {
