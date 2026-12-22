@@ -425,6 +425,69 @@ export class World {
   }
   addStatue(x, y, z, side) { placeKit(this.scene, 'statue', [{ x, y, z, ry: -side * Math.PI / 2 }]); }
 
+  // the courtyard's last battle, left where it fell: blades in the cracks, dropped shields, rubble, broken stores by the walls
+  // (all kept to the ring outside the middle so the Warden fight has clear footing)
+  plazaLitter(P, r) {
+    const ring = (min, max) => { const a = r() * 6.283, d = min + r() * (max - min); return [P.x + Math.sin(a) * d, P.z + Math.cos(a) * d]; };
+    const blades = new THREE.Group(); this.scene.add(blades);
+    for (let i = 0; i < 16; i++) {
+      const [x, z] = ring(9, P.r - 3); if (Math.abs(x) < 4 && z > P.z + 10) continue;   // keep the entrance clear
+      const s = buildDropped(r() < 0.75 ? 'rusty' : 'sword');
+      if (r() < 0.55) { s.position.set(x, -0.08 - r() * 0.12, z); s.rotation.set(Math.PI + (r() - 0.5) * 0.5, r() * 6.28, (r() - 0.5) * 0.5); }   // driven into the cracks
+      else { s.position.set(x, 0.03, z); s.rotation.set(Math.PI / 2, 0, r() * 6.28); }   // lying flat
+      blades.add(s);
+    }
+    bakeStatic(this.scene, blades);
+    const shields = [], rubble = [[], []], stores = [[], []];
+    for (let i = 0; i < 8; i++) { const [x, z] = ring(8, P.r - 2.5); shields.push({ x, y: 0.02, z, rx: -1.35 + r() * 0.3, ry: r() * 6.28, s: 0.85 + r() * 0.2 }); }
+    for (let i = 0; i < 34; i++) { const [x, z] = ring(7, P.r - 1); rubble[i % 2].push({ x, y: -0.06, z, s: 0.12 + r() * 0.26, ry: r() * 6.28, rx: r() * 0.6, rz: r() * 0.6 }); }
+    for (let i = 0; i < 7; i++) { const a = (r() - 0.5) * 2.2 + (i % 2 ? Math.PI : 0), d = P.r - 2.2, x = P.x + Math.sin(a) * d, z = P.z + Math.cos(a) * d;
+      if (z > P.z + 12) continue; stores[i % 2].push({ x, y: 0, z, ry: r() * 6.28, rz: r() < 0.4 ? 1.4 : 0, s: 0.75 + r() * 0.2 }); this.obstacles.push({ x, z, r: 0.6 }); }
+    placeScan(this.scene, 'kite_shield', shields);
+    placeScan(this.scene, 'rock_07', rubble[0]); placeScan(this.scene, 'rock_09', rubble[1]);
+    placeScan(this.scene, 'wooden_barrels_01', stores[0]); placeScan(this.scene, 'wooden_crate_01', stores[1]);
+    // ash and soot drifted against the walls, pillars and paving edges
+    const drifts = [];
+    for (let i = 0; i < 70; i++) { const [x, z] = ring(P.r - 5, P.r + 1); drifts.push([x, z, 2 + r() * 3.5, r()]); }
+    for (const p of [...(this._pf || []), ...(this._pb || [])]) for (let k = 0; k < 2; k++) drifts.push([p.x + (r() - 0.5) * 1.6, p.z + (r() - 0.5) * 1.6, 1.4 + r() * 1.8, r()]);
+    for (let i = 0; i < 26; i++) { const [x, z] = ring(4, P.r - 5); drifts.push([x, z, 1.5 + r() * 2.5, r() * 0.5]); }
+    for (let i = 0; i < 120; i++) { const sx = r() < 0.5 ? -1 : 1, z = 6 - r() * 100; drifts.push([sx * (LAYOUT.deckHalfW - 0.6 - r() * 1.6), z, 1.6 + r() * 2.6, r()]); }
+    for (let i = 0; i < 40; i++) drifts.push([(r() - 0.5) * 9, 6 - r() * 100, 1.2 + r() * 2, r() * 0.4]);
+    this.ashDrifts(drifts, r);
+  }
+  // soft grey-black drifts painted on the ground (one instanced draw)
+  ashDrifts(list, r) {
+    const cv = document.createElement('canvas'); cv.width = cv.height = 256; const g = cv.getContext('2d');
+    for (let c = 0; c < 4; c++) {
+      const ox = (c % 2) * 128, oy = Math.floor(c / 2) * 128;
+      for (let k = 0; k < 90; k++) {   // many soft dabs make a ragged drift
+        const a = r() * 6.283, d = Math.pow(r(), 0.7) * 44, x = ox + 64 + Math.cos(a) * d * (c === 3 ? 1.6 : 1), y = oy + 64 + Math.sin(a) * d * 0.8, rad = 6 + r() * 16;
+        const gr = g.createRadialGradient(x, y, 0, x, y, rad); gr.addColorStop(0, `rgba(255,255,255,${0.07 + r() * 0.08})`); gr.addColorStop(1, 'rgba(255,255,255,0)');
+        g.fillStyle = gr; g.beginPath(); g.arc(x, y, rad, 0, 6.3); g.fill();
+      }
+      for (let k = 0; k < 400; k++) { g.fillStyle = `rgba(255,255,255,${r() * 0.25})`; g.fillRect(ox + 20 + r() * 88, oy + 20 + r() * 88, 1 + r() * 2, 1 + r() * 2); }   // grit
+    }
+    const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.NoColorSpace;
+    const geo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+    const cell = new Float32Array(list.length * 2), uv = geo.attributes.uv;
+    const mat = new THREE.MeshLambertMaterial({ color: new THREE.Color(0.34, 0.325, 0.31), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    mat.userData.hf = true;
+    mat.onBeforeCompile = sh => {
+      sh.uniforms.tAsh = { value: tex };
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 aCell; varying vec2 vAshUv;').replace('#include <uv_vertex>', '#include <uv_vertex>\nvAshUv = uv * .5 + aCell;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D tAsh; varying vec2 vAshUv;')
+        .replace('#include <alphamap_fragment>', '#include <alphamap_fragment>\n diffuseColor.a *= smoothstep(0., .7, texture2D(tAsh, vAshUv).a) * .6;');
+    };
+    const im = new THREE.InstancedMesh(geo, mat, list.length), M = new THREE.Matrix4(), q = new THREE.Quaternion(), U = new THREE.Vector3(0, 1, 0);
+    list.forEach(([x, z, s, c], i) => {
+      const y = Math.max(0, heightAt(x, z)) + 0.015;
+      M.compose(new THREE.Vector3(x, y, z), q.setFromAxisAngle(U, r() * 6.283), new THREE.Vector3(s, 1, s * (0.6 + r() * 0.5)));
+      im.setMatrixAt(i, M); const k = Math.min(3, Math.floor(c * 4)); cell[i * 2] = (k % 2) * 0.5; cell[i * 2 + 1] = (k < 2 ? 0.5 : 0);
+    });
+    geo.setAttribute('aCell', new THREE.InstancedBufferAttribute(cell, 2));
+    im.receiveShadow = true; im.renderOrder = 1; im.name = 'ashDrifts'; this.scene.add(im);
+  }
+
   // ---------- the gate courtyard ----------
   buildPlaza() {
     const P = LAYOUT.plaza;
@@ -466,6 +529,7 @@ export class World {
       this.braziers.push(this.makeFlame(x, 1.5, z, 0.8, false));
       this.obstacles.push({ x, z, r: 0.7 });
     }
+    this.plazaLitter(P, r);
     for (let i = 0; i < 40; i++) {
       const a = r() * Math.PI * 2, d = P.r + 2 + r() * 16, x = P.x + Math.sin(a) * d, z = P.z + Math.cos(a) * d;
       if (z > P.z + 20 && Math.abs(x) < 10) continue;
