@@ -22,7 +22,7 @@ import { loadSkins } from './skin.js';
 import { loadCreatures } from './creature.js';
 import { FX } from './fx.js';
 import { Player } from './player.js';
-import { Footman, Hound, Warden, Gorgemaw } from './enemies.js';
+import { Footman, Hound, Warden, Gorgemaw, spawnCorpses } from './enemies.js';
 import { Tokens, DIFFICULTY, yawTo, flatDist, angleDiff } from './combat.js';
 import { HUD } from './hud.js';
 import { CLIPS } from './anims.js';
@@ -65,6 +65,9 @@ class Game {
     this.story = new Story(this);
     this.enemies = [];
     this.spawnEnemies();
+    // the fallen: two lie in front of the feeding hounds, the rest along the causeway and in the courtyard
+    spawnCorpses(this, [{ x: -2.3, z: -55.8, ry: 1.2 }, { x: 2.5, z: -58.7, ry: -0.6, pose: 1 }, { x: 4.4, z: -15, ry: 2.4 }, { x: -4.6, z: -38 },
+      { x: 4.8, z: -71, pose: 2 }, { x: -3.6, z: -88 }, { x: 9, z: -110 }, { x: -11, z: -126, pose: 1 }]);
     // soft sky shadow in corners, at wall feet and under arches, baked from the finished level
     try { const t0 = performance.now(); bakeHFAO(this.renderer, this.scene, { exclude: [this.player.root, ...this.enemies.map(e => e.root), this.story.npc?.root, this.story.rig?.root].filter(Boolean) }); this.hfaoMs = performance.now() - t0; }
     catch (e) { console.warn('sky shadow bake failed', e); }

@@ -88,6 +88,7 @@ export class Blood {
   }
   // a stain on the ground; pool=true spreads slowly to its full size
   stain(x, z, size, pool = false, y = 0) {
+    for (let g = 0; g < 8 && this.sInfo[this.si].perm; g++) this.si = (this.si + 1) % this.M;   // never write over the old stains
     const k = this.si; this.si = (this.si + 1) % this.M; this.stains.count = Math.max(this.stains.count, this.si === 0 ? this.M : this.si);
     const cell = pool ? 3 : Math.floor(Math.random() * 3);
     this.sVar.set([cell % 2, Math.floor(cell / 2), 0.92, 1], k * 4);
@@ -101,6 +102,11 @@ export class Blood {
     this.stains.setMatrixAt(k, this._m); this.stains.instanceMatrix.needsUpdate = true;
   }
   pool(x, z, size) { this.stain(x, z, size, true); }
+  // an old, dried stain that stays (under the long dead)
+  oldStain(x, z, size) {
+    this.stain(x, z, size, true); const k = (this.si + this.M - 1) % this.M, s = this.sInfo[k];
+    s.perm = true; s.grow = 1; s.age = 100; this.place(k);
+  }
 
   // the sword gets bloodier from the tip down with each wound it opens
   coatBlade(weapon) {
@@ -155,7 +161,7 @@ export class Blood {
       const s = this.sInfo[k]; if (!s.active) continue;
       s.age += dt;
       if (s.grow < 1) { s.grow = Math.min(1, s.grow + dt * (s.big ? 0.22 : 6)); this.place(k); }
-      const wet = Math.max(0, 1 - s.age / 70), op = s.age < 150 ? 0.92 : Math.max(0, 0.92 - (s.age - 150) / 30);
+      const wet = Math.max(0, 1 - s.age / 70), op = s.perm ? 0.85 : s.age < 150 ? 0.92 : Math.max(0, 0.92 - (s.age - 150) / 30);
       if (Math.abs(this.sVar[k * 4 + 3] - wet) > 0.02 || this.sVar[k * 4 + 2] !== op) { this.sVar[k * 4 + 3] = wet; this.sVar[k * 4 + 2] = op; touched = true; }
       if (op <= 0) s.active = false;
     }

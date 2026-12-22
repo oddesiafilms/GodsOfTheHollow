@@ -766,3 +766,25 @@ export class Warden extends Enemy {
     this.trail.mat.uniforms.color.value.set(0xff6a20);
   }
 }
+
+// ======================= the long dead =======================
+// soldiers who fell on the causeway before you, left where they dropped (posed once, never updated)
+export function spawnCorpses(game, list) {
+  const poses = [P.fallen, P.faceDown, P.sideDown];
+  const r = (() => { let s = 77; return () => (s = (s * 16807) % 2147483647) / 2147483647; })();
+  for (const c of list) {
+    const rig = buildHumanoid({ armor: 0x4a4540, cloth: 0x332a22, under: 0x231d19, trim: 0x5a4a32, helm: 'knight', weapon: 'rusty', capeColor: 0x2c241f, cape: false });
+    if (!dressRig(rig, c.skin || (r() < 0.5 ? 'undead_footman' : 'undead_pilgrim'), { height: 1.8, yaw: -Math.PI / 2 })) continue;
+    const base = poses[c.pose ?? Math.floor(r() * 3)], pose = {};
+    for (const k in base) pose[k] = base[k].map(v => v + (k === 'lift' ? 0 : (r() - 0.5) * 0.25));   // no two lie the same
+    rig.root.position.set(c.x, 0, c.z); rig.root.rotation.y = c.ry ?? r() * 6.283; game.scene.add(rig.root);
+    new Animator(rig).apply(pose);
+    // rest the posed body on the stones: measure where its skin really lies and lift it to the ground
+    rig.root.updateMatrixWorld(true);
+    let low = Infinity;
+    rig.skin.model.traverse(o => { if (o.isSkinnedMesh) { o.skeleton.update(); o.computeBoundingBox(); low = Math.min(low, o.boundingBox.clone().applyMatrix4(o.matrixWorld).min.y); } });
+    if (isFinite(low)) { rig.root.position.y -= low + 0.03; rig.root.updateMatrixWorld(true); }
+    if (rig.weapon) { rig.weapon.visible = r() < 0.4; }
+    game.blood.oldStain(c.x + (r() - 0.5) * 0.4, c.z + (r() - 0.5) * 0.4, 1.4 + r() * 0.8);
+  }
+}
