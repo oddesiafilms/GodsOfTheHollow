@@ -466,12 +466,12 @@ export class Gorgemaw extends Enemy {
   constructor(game, spawn) {
     super(game, spawn);
     this.isMini = true; this.launchable = false; this.molten = true;
-    this.maxHp = 760; this.maxPost = 170; this.postRegen = 9; this.runSpeed = 5.4; this.speedMul = 1; this.radius = 1.15; this.bodyHalf = 1.7;
+    this.maxHp = 1150; this.maxPost = 240; this.postRegen = 11; this.runSpeed = 5.4; this.speedMul = 1; this.radius = 1.15; this.bodyHalf = 1.7;
     this.name = 'Gorgemaw'; this.title = 'Risen from the Ember River';
     this.swingWeight = 2.4; this.hurtClip = 'hurt'; this.brokenClip = 'stagger'; this.deathClip = 'death';
     this.attacks = {
-      claw: { clip: 'claw', wind: 0.75, speed: 1.0, active: [0.44, 0.58], dmg: 36, post: 30, range: 4.4, arc: 120, from: 1.4, lunge: 1.6, track: 3, weight: 2.2, next: 'bite', nextChance: 0.4 },
-      bite: { clip: 'bite', wind: 0.78, speed: 1.0, active: [0.48, 0.64], dmg: 44, post: 34, range: 3.6, arc: 60, from: 2.2, lunge: 3.2, track: 3.2, weight: 2.4 },
+      claw: { clip: 'claw', wind: 0.75, speed: 1.0, active: [0.44, 0.58], dmg: 40, post: 30, range: 4.4, arc: 120, from: 1.4, lunge: 1.6, track: 3, weight: 2.2, next: 'bite', nextChance: 0.4 },
+      bite: { clip: 'bite', wind: 0.78, speed: 1.0, active: [0.48, 0.64], dmg: 50, post: 34, range: 3.6, arc: 60, from: 2.2, lunge: 3.2, track: 3.2, weight: 2.4 },
       charge: { clip: 'charge', wind: 0.8, speed: 1.0, active: [0.78, 1.26], dmg: 52, post: 40, range: 2.6, arc: 160, from: 1.6, lunge: 15, leap: true, red: true, track: 2.4, weight: 2.8, knock: 8 },
       spit: { clip: 'spit', wind: 0.85, speed: 1.0, active: [0.64, 0.7], spit: true, red: true, track: 5 },
       roar: { clip: 'roar', wind: 0.75, speed: 1.0, active: [0.68, 0.8], dmg: 26, post: 40, shock: 5.6, shockAt: 0.6, red: true, track: 1, weight: 2.6 },
@@ -529,14 +529,14 @@ export class Gorgemaw extends Enemy {
   receive(hit) {
     // while it pants after a roar, the molten heart is open: blows bite deep
     if (this.exposedT > 0 && hit.dmg) {
-      hit = { ...hit, dmg: hit.dmg * 2.2, post: (hit.post || 0) * 1.8 };
+      hit = { ...hit, dmg: hit.dmg * 1.8, post: (hit.post || 0) * 1.5 };
       this.game.fx.sparkBurst(this.hitPoint(), hit.dir, 18, SLAG_HOT, 6);
     }
     return super.receive(hit);
   }
   finisherHit(p) {
     if (p) this.lastBlow = { heavy: true, dir: new THREE.Vector3(Math.sin(p.yaw), 0, Math.cos(p.yaw)) };
-    this.hp -= this.maxHp * 0.25; this.post = 0;
+    this.hp -= this.maxHp * 0.18; this.post = 0;
     if (this.hp <= 0) { this.hp = 0; this.die(); return; }
     this.setState('recover'); this.anim.stop(0.3); this.cool = 1.4;
   }
