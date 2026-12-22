@@ -239,7 +239,7 @@ class Game {
     const H = {
       move: touch ? 'Left side: move · Right side: drag to look' : 'WASD to move · drag the mouse to look',
       lock: touch ? 'Enemies ahead. Tap LOCK to focus on one. Tap again to switch, hold to let go' : 'Enemies ahead. Press L to lock on. Tap to switch, hold to let go',
-      parry: touch ? 'Gold glint on their blade? Tap GUARD to parry' : 'Gold glint on their blade? Tap K to parry',
+      parry: touch ? 'Gold glint on an attack? Tap GUARD to parry' : 'Gold glint on an attack? Tap K to parry',
       riposte: touch ? 'Perfect parry! Tap ATTACK now to riposte' : 'Perfect parry! Attack now to riposte',
       swipe: touch ? 'Swipe up on ATTACK near an enemy to launch them. Swipe down on it to Flip Slam' : 'Q near an enemy to launch them. Z to Flip Slam',
       dodgeSwipe: touch ? 'Swipe the screen to dodge. Swipe forward to roll into a slash' : '',
