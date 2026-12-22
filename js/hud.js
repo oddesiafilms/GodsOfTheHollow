@@ -1,3 +1,4 @@
+import { sfx } from './audio.js';
 // HUD and on-screen text.
 import * as THREE from 'three';
 
@@ -15,6 +16,10 @@ export class HUD {
     this.vig = document.createElement('div');
     this.vig.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:5;opacity:0;transition:opacity .25s;background:radial-gradient(ellipse at center,transparent 55%,rgba(140,10,5,.55))';
     document.body.appendChild(this.vig);
+    // near death: a slow red pulse at the edges and a heartbeat
+    this.low = document.createElement('div');
+    this.low.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:5;opacity:0;background:radial-gradient(ellipse at center,transparent 50%,rgba(110,6,3,.6))';
+    document.body.appendChild(this.low); this.beatT = 0;
     // lock-on reticle and small target bar
     this.ret = document.createElement('div');
     this.ret.style.cssText = 'position:fixed;width:16px;height:16px;margin:-8px 0 0 -8px;border:2px solid #f4d79a;border-radius:50%;box-shadow:0 0 8px #000;pointer-events:none;z-index:4;display:none';
@@ -28,6 +33,11 @@ export class HUD {
   show(on) { this.el.hud.classList.toggle('hidden', !on); }
 
   update(dt, game) {
+    { const p = game.player, f = p && p.alive && game.mode !== 'title' ? Math.max(0, 1 - p.hp / (p.maxHp * 0.28)) : 0;
+      this.beatT += dt * (1.1 + f * 0.7);
+      const pulse = Math.pow(Math.max(0, Math.sin(this.beatT * Math.PI * 2)), 6);
+      this.low.style.opacity = f > 0 ? Math.min(1, f * (0.6 + 0.6 * pulse)).toFixed(3) : '0';
+      if (f > 0 && Math.floor(this.beatT) !== this._beatK) { this._beatK = Math.floor(this.beatT); sfx.heartbeat?.(f); } }
     const p = game.player, e = this.el;
     const hp = p.hp / p.maxHp;
     e.hp.style.width = (hp * 100) + '%';
