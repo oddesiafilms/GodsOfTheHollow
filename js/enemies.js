@@ -724,14 +724,14 @@ export class Warden extends Enemy {
         for (const sx of [-1, 1]) {
           const eye = new THREE.Mesh(new THREE.SphereGeometry(0.02, 8, 6), new THREE.MeshBasicMaterial({ color: new THREE.Color(3.2, 1.1, 0.25), toneMapped: false }));
           const at = hp.clone().add(new THREE.Vector3(sx * 0.03, 0.07, 0.152).multiplyScalar(1.75));
-          head.add(eye); eye.position.copy(head.worldToLocal(at)); eye.scale.setScalar(1.75 / ws);
+          head.add(eye); eye.position.copy(head.worldToLocal(at)); eye.scale.setScalar(1.75 / ws); (this.eyes ||= []).push(eye);
         }
       }
     }
     this.init(rig, CLIPS);
     this.stance = P.ready; this.reachBonus = 1.25;
   }
-  reset() { super.reset(); this.phase2 = false; this.speedMul = 1; this.baseGlow = new THREE.Color(0, 0, 0); this.state = 'dormant'; this.sinceRest = 0; this.chain = 0; this.dormantPose(); }
+  reset() { super.reset(); if (this._eyesHot && this.eyes) { for (const ey of this.eyes) { ey.material.color.setRGB(3.2, 1.1, 0.25); ey.scale.multiplyScalar(1 / 1.3); } this._eyesHot = false; } this.phase2 = false; this.speedMul = 1; this.baseGlow = new THREE.Color(0, 0, 0); this.state = 'dormant'; this.sinceRest = 0; this.chain = 0; this.dormantPose(); }
   dormantPose() { this.anim.apply(P.kneel); }
   recoilsOn(perfect) { return perfect && (this.cur?.final || Math.random() < 0.3); }
   flinch(hit) {
@@ -759,6 +759,14 @@ export class Warden extends Enemy {
     return r < 0.55 ? 'cleave' : r < 0.75 ? 'slam' : r < 0.88 ? 'thrust' : 'sweep';
   }
   think(dt) {
+    // phase two: embers stream off him and his eyes burn white-hot
+    if (this.phase2 && this.alive) {
+      if (Math.random() < dt * 18) this.game.fx.emberRise(this.pos.clone().add(new THREE.Vector3((Math.random() - 0.5) * 1.4, 0.4 + Math.random() * 2.2, (Math.random() - 0.5) * 1.4)), 1);
+      if (this.eyes && !this._eyesHot) { this._eyesHot = true; for (const ey of this.eyes) { ey.material.color.setRGB(6, 3, 1); ey.scale.multiplyScalar(1.3); } }
+    }
+    this.thinkWarden(dt);
+  }
+  thinkWarden(dt) {
     const p = this.player, d = this.distP();
     switch (this.state) {
       case 'dormant': this.dormantPose(); this.brake(dt); break;
