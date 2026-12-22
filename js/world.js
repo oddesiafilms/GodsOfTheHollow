@@ -361,7 +361,7 @@ export class World {
     const p = g.attributes.position;
     for (let i = 0; i < p.count; i++) { const x = p.getX(i); p.setZ(i, p.getZ(i) + LAYOUT.riverZ(x)); p.setY(i, -1.15); }
     const nT = new THREE.TextureLoader().load('assets/tex/water_n.jpg'); nT.wrapS = nT.wrapT = THREE.RepeatWrapping; nT.colorSpace = THREE.NoColorSpace;
-    const m = this.waterMat = new THREE.MeshPhysicalMaterial({ color: 0x1f241c, roughness: 0.22, metalness: 0, transparent: true, envMapIntensity: 0.25, specularIntensity: 0.22 });
+    const m = this.waterMat = new THREE.MeshPhysicalMaterial({ color: 0x1f241c, roughness: 0.16, metalness: 0, transparent: true, envMapIntensity: 0.18, specularIntensity: 0.1 });
     const U = this.waterU = { uT: { value: 0 }, tWN: { value: nT } };
     m.onBeforeCompile = sh => {
       Object.assign(sh.uniforms, U);
@@ -379,7 +379,7 @@ export class World {
           vec2 fw = vWW.xz * vec2(.09, .12);
           vec3 n1 = texture2D(tWN, fw + vec2(uT * .09, 0.)).xyz * 2. - 1.;
           vec3 n2 = texture2D(tWN, fw * 2.3 + vec2(uT * .16, uT * .02)).xyz * 2. - 1.;
-          vec3 wn = normalize(vec3((n1.xy + n2.xy * .6) * .16, 1.));
+          vec3 wn = normalize(vec3((n1.xy + n2.xy * .6) * .3, 1.));
           normal = normalize((viewMatrix * vec4(wn.x, wn.z, wn.y, 0.)).xyz);`)
         .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
           float foam = smoothstep(5.6, 6.3, dB) * (1. - smoothstep(6.3, 7.2, dB)) * smoothstep(.55, .8, texture2D(tWN, vWW.xz * .25 + vec2(uT * .2, 0.)).x);
