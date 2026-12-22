@@ -418,6 +418,8 @@ export class Player {
         g.hitstop(0.045 + a.weight * 0.025); g.fx.addShake(0.18 + a.weight * 0.12);
         this.flame = Math.min(100, this.flame + 5 + a.weight * 2);
         if (res === 'broken') this.game.onPostureBreak(e);
+        // the killing blow lands with weight: a longer pause and a breath of slow motion
+        if (res === 'killed') { g.hitstop(0.09 + a.weight * 0.02); g.slowmo(0.45, 0.22); g.fx.addShake(0.35); }
       }
     }
   }
