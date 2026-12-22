@@ -688,7 +688,13 @@ export class Player {
     if (!this.armor || hit.weight >= 2.5) {
       const k = hit.knock || 2.5 + hit.weight;
       this.vel.set(hit.dir.x * k, 0, hit.dir.z * k);
-      this.setState('hurt', 'hurt', { blend: 0.03 });
+      // he recoils the way the blow drives him: rocked back by heavy hits, doubled over by thrusts, twisted by side blows
+      const fr = hit.from?.pos, cu = hit.from?.cur;
+      let clip = 'hurt';
+      if ((hit.weight || 1) >= 2.2) clip = 'hurtHeavy';
+      else if (cu && /thrust|bite/.test(cu.name || '')) clip = 'hurtGut';
+      else if (fr) clip = (fr.x - this.pos.x) * -Math.cos(this.yaw) + (fr.z - this.pos.z) * Math.sin(this.yaw) > 0 ? 'hurtB' : 'hurtA';
+      this.setState('hurt', clip, { blend: 0.03 }); this.anim.speed = 1.25;   // a touch quicker so control returns on time
       if (this.airborne) this.vy = Math.min(this.vy, 0);
     }
     return 'hit';
