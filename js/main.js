@@ -78,6 +78,9 @@ class Game {
     // the fallen: two lie in front of the feeding hounds, the rest along the causeway and in the courtyard
     if (!HUB && !LEVEL) spawnCorpses(this, [{ x: -2.3, z: -55.8, ry: 1.2 }, { x: 2.5, z: -58.7, ry: -0.6, pose: 1 }, { x: 4.4, z: -15, ry: 2.4 }, { x: -4.6, z: -38 },
       { x: 4.8, z: -71, pose: 2 }, { x: -3.6, z: -88 }, { x: 9, z: -110 }, { x: -11, z: -126, pose: 1 }]);
+    // many lamps, few lights: every lit surface pays for every point light, so only the nearest few are real at any time
+    this.setupLightPool(this.touchDevice ? 4 : 6);
+    if (this.touchDevice && this.world.sun) this.world.sun.shadow.mapSize.set(1024, 1024);
     // soft sky shadow in corners, at wall feet and under arches, baked from the finished level
     try { const t0 = performance.now(); bakeHFAO(this.renderer, this.scene, { ...(HUB ? { region: { x0: -30, x1: 30, z0: -30, z1: 30 }, texel: 0.25 } : LEVEL ? (this.world.hfRegion || { region: { x0: -70, x1: 70, z0: -250, z1: 30 }, texel: 0.4 }) : {}), exclude: [this.player.root, ...this.enemies.map(e => e.root), this.story.npc?.root, this.story.rig?.root].filter(Boolean) }); this.hfaoMs = performance.now() - t0; }
     catch (e) { console.warn('sky shadow bake failed', e); }
@@ -104,6 +107,30 @@ class Game {
       // sound and full screen can only start from a touch: take the first one
       const wake = () => { initAudio(); if (matchMedia('(pointer: coarse)').matches) try { document.documentElement.requestFullscreen?.().catch(() => { }); } catch (e) { } removeEventListener('pointerdown', wake); };
       addEventListener('pointerdown', wake);
+    }
+  }
+
+  setupLightPool(N) {
+    const spots = [];
+    this.scene.traverse(o => { if (!o.isPointLight) return; let d = 0, p = o.parent; while (p && p !== this.scene) { d++; p = p.parent; } if (d <= 2) spots.push(o); });
+    for (const l of spots) { l.updateMatrixWorld(true); l.userData.wp = l.getWorldPosition(new THREE.Vector3()); }
+    for (const l of spots) l.parent.remove(l);   // the lamp keeps flickering in code; a pooled light carries its glow
+    this.lightSpots = spots; this.lightPool = []; this.poolT = 0;
+    for (let i = 0; i < Math.min(N, spots.length); i++) { const L = new THREE.PointLight(0xffffff, 0, 10, 1.6); this.scene.add(L); this.lightPool.push({ L, src: null, fade: 0 }); }
+  }
+  updateLightPool(dt) {
+    if (!this.lightPool || !this.lightPool.length) return;
+    const p = this.mode === 'title' ? this.camera.position : this.player.pos;
+    if ((this.poolT -= dt) <= 0) {
+      this.poolT = 0.25;
+      const want = this.lightSpots.filter(s => s.intensity > 0.01).map(s => ({ s, k: s.userData.wp.distanceTo(p) - s.distance * 0.35 })).sort((a, b) => a.k - b.k).slice(0, this.lightPool.length).map(o => o.s);
+      for (const q of this.lightPool) if (q.src && !want.includes(q.src)) q.src = null;
+      for (const s of want) if (!this.lightPool.some(q => q.src === s)) { const q = this.lightPool.find(q => !q.src); if (q) { q.src = s; q.fade = 0; } }
+    }
+    for (const q of this.lightPool) {
+      const s = q.src;
+      if (s) { q.fade = Math.min(1, q.fade + dt * 2.5); q.L.position.copy(s.userData.wp); q.L.color.copy(s.color); q.L.distance = s.distance; q.L.decay = s.decay; q.L.intensity = s.intensity * q.fade; }
+      else q.L.intensity = 0;
     }
   }
 
@@ -158,7 +185,7 @@ class Game {
 
   setupComposer() {
     // multisampled: smooth edges on everything the effects chain draws
-    const rt = new THREE.WebGLRenderTarget(innerWidth, innerHeight, { type: THREE.HalfFloatType, samples: location.search.includes('nomsaa') ? 0 : 4 });
+    const rt = new THREE.WebGLRenderTarget(innerWidth, innerHeight, { type: THREE.HalfFloatType, samples: location.search.includes('nomsaa') ? 0 : this.touchDevice ? 2 : 4 });   // tablets: 2x is nearly as smooth for half the cost
     this.composer = new EffectComposer(this.renderer, rt);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
     // contact shadows: ground-truth ambient occlusion darkens wherever things meet (switchable in settings)
@@ -219,7 +246,7 @@ class Game {
   // render resolution: the screen's sharpness times a scale that follows the frame rate
   setRes() {
     const hi = this.quality === 'high';
-    const cap = hi ? (this.maxSharp ? 3 : 1.5) : 1;   // Max sharpness: every pixel the screen has
+    const cap = hi ? (this.maxSharp ? 3 : this.touchDevice ? 1.2 : 1.5) : 1;   // Max sharpness: every pixel the screen has
     const dpr = Math.min(devicePixelRatio || 1, cap) * this.resScale;
     this.renderer.setPixelRatio(dpr); this.composer.setPixelRatio(dpr);
     if (this.world?.fallU) this.world.fallU.uPx.value = dpr * innerHeight / 800;
@@ -230,7 +257,7 @@ class Game {
     this.frameAvg += (Math.min(frameMs, 100) - this.frameAvg) * 0.05; this.resT += frameMs / 1000;
     if (this.resT < 1.5 || this.fixedRes) return;
     let s = this.resScale;
-    if (this.frameAvg > 21) s = Math.max(0.7, s * 0.9);          // under ~48 fps: draw fewer pixels
+    if (this.frameAvg > 20) s = Math.max(0.6, s * 0.9);          // under ~48 fps: draw fewer pixels
     else if (this.frameAvg < 15.5 && this.resT > 4) s = Math.min(1, s * 1.06);   // steady 60: sharpen again
     else return;
     if (Math.abs(s - this.resScale) > 0.01) { this.resScale = s; this.setRes(); this.resize(); }
@@ -440,7 +467,7 @@ class Game {
     const inp = this.input.poll();
     if (this.mode === 'paused') { if (inp.pressed.pause && !this.ui.anyOpen) this.pause(false); this.render(); return; }
     if (this.mode === 'play' && inp.pressed.pause) { this.pause(true); return; }
-    if (this.mode === 'title') { this.titleCam(dt); this.world.update(dt, this.player.pos); this.fx.update(dt); this.render(); return; }
+    if (this.mode === 'title') { this.titleCam(dt); this.updateLightPool(dt); this.world.update(dt, this.player.pos); this.fx.update(dt); this.render(); return; }
 
     this.tick(dt, inp);
     this.render();
@@ -475,7 +502,7 @@ class Game {
     { const p = this.player.pos, d = HUB ? 99 : LEVEL ? (this.world.riverD ? this.world.riverD(p) : 99) : Math.abs(p.z - _L.riverZ(p.x)); setRiver(Math.max(0, 1 - Math.max(0, d - 3) / 18));
       const T = this.world.windT ? this.world.windT.value : 0; setWind(Math.max(0, Math.sin(T * 1.3 + p.x * .08 + p.z * .05))); ambientTick(dt, this.bossActive || (this.mini && this.mini.alive && this.mini.engaged) ? 0 : 1);
       let fd = 99; for (const f of this.world.flames) if (f.lit !== false && f.grp.visible) fd = Math.min(fd, f.grp.position.distanceTo(p)); setFire(Math.max(0, 1 - fd / 9) ** 1.5); }
-    this.world.followShadow(this.player.pos);
+    this.world.followShadow(this.player.pos); this.updateLightPool(dt);
     this.fx.update(sim); this.blood.update(sim);
     this.updateCamera(dt, inp);
     this.hud.update(dt, this);

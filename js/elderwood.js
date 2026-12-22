@@ -7,6 +7,7 @@ import { stoneMat } from './sanctum.js';
 import { Warden } from './enemies.js';
 import { buildMagic, updateSpirits } from './elderwood_fx.js';
 
+const LITE = matchMedia('(pointer: coarse)').matches;   // tablets get a slightly lighter forest
 const rand = (seed) => () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
 function tex(url, rep = 1, srgb = true) { const t = new THREE.TextureLoader().load(url); if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rep, rep); t.anisotropy = 8; return t; }
 function paint(g, c) { const n = g.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) { a[i * 3] = c.r; a[i * 3 + 1] = c.g; a[i * 3 + 2] = c.b; } g.setAttribute('color', new THREE.BufferAttribute(a, 3)); return g; }
@@ -325,7 +326,7 @@ export class Elderwood {
         { vec4 wp = instanceMatrix * vec4(0., 0., 0., 1.); float sw = sin(uWind * 1.3 + wp.x * .4 + wp.z * .3) * .06 * position.y; transformed.x += sw; transformed.z += sw * .6; }`);
     };
     const items = [];
-    for (let i = 0; i < 9000 && items.length < 1700; i++) {
+    for (let i = 0; i < 9000 && items.length < (LITE ? 1100 : 1700); i++) {
       const x = -90 + rnd() * 180, z = 40 - rnd() * 300, d = sdWalk(x, z);
       if (d < -0.6 || d > 9 || (d < 0 && rnd() < 0.6)) continue;
       items.push([x, z, 0.8 + rnd() * 1.1 + Math.max(0, d) * 0.05]);
@@ -344,7 +345,7 @@ export class Elderwood {
       if (d < 0.8 || d > 14) continue;
       bushes.push({ x, y: this.groundY(x, z) - 0.15, z, s: 1.6 + rnd() * 1.8, ry: rnd() * 6 });
     }
-    World.prototype.buildCardMounds.call(this, bushes, { tex: 'assets/elderwood/leaves.png', n: 50, rx: 0.6, ry: 0.42, base: 0.4, card: [0.34, 0.16], hue: [0.22, 0.07], sat: [0.35, 0.25], lit: [0.55, 0.2], shadow: true, seed: 4 });
+    World.prototype.buildCardMounds.call(this, bushes, { tex: 'assets/elderwood/leaves.png', n: 50, rx: 0.6, ry: 0.42, base: 0.4, card: [0.34, 0.16], hue: [0.22, 0.07], sat: [0.35, 0.25], lit: [0.55, 0.2], shadow: false, seed: 4 });
     // mossy boulders and fallen limbs
     const parts = [];
     for (let i = 0; i < 2000 && parts.length < 140; i++) {
@@ -369,7 +370,7 @@ export class Elderwood {
     }
     tuft.setAttribute('position', new THREE.Float32BufferAttribute(tp, 3)); tuft.setAttribute('color', new THREE.Float32BufferAttribute(tc, 3)); tuft.computeVertexNormals();
     const gm = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 1 });
-    const gi = []; for (let i = 0; i < 20000 && gi.length < 5000; i++) { const x = -60 + rnd() * 120, z = 30 - rnd() * 260, d = sdWalk(x, z); if (d > 3 || d < -40) continue; gi.push([x, z]); }
+    const gi = []; for (let i = 0; i < 20000 && gi.length < (LITE ? 3000 : 5000); i++) { const x = -60 + rnd() * 120, z = 30 - rnd() * 260, d = sdWalk(x, z); if (d > 3 || d < -40) continue; gi.push([x, z]); }
     const tim = new THREE.InstancedMesh(tuft, gm, gi.length);
     gi.forEach(([x, z], i) => { const s = 0.55 + rnd() * 0.7; M.compose(new THREE.Vector3(x, this.groundY(x, z), z), q.setFromEuler(e.set(0, rnd() * 6, 0)), new THREE.Vector3(s, s, s)); tim.setMatrixAt(i, M); tim.setColorAt(i, c.setHSL(0.25, 0.3, 0.55 + rnd() * 0.3)); });
     tim.receiveShadow = true; tim.userData.noHF = true; this.scene.add(tim);
@@ -406,7 +407,7 @@ export class Elderwood {
       c.setHSL(it.z < -168 ? 0.78 + it.hue * 0.06 : it.hue < 0.55 ? 0.5 + it.hue * 0.06 : 0.78 + (it.hue - 0.55) * 0.1, 0.85, 0.42); ci.setColorAt(i, c);
       if (it.s > 1.2) this.obstacles.push({ x: it.x, z: it.z, r: 0.15 * it.s + 0.2 });
     });
-    si.castShadow = ci.castShadow = true; si.userData.noHF = ci.userData.noHF = true; this.scene.add(si); this.scene.add(ci);
+    si.castShadow = ci.castShadow = false; si.userData.noHF = ci.userData.noHF = true; this.scene.add(si); this.scene.add(ci);
     // their light pools on the moss
     for (const [x, z, col] of [[6, -116, 0x4fe0d0], [19, -129, 0xb070ff], [10, -136, 0x4fd8e8], [-14, -52, 0x60e0c0]]) {
       const l = new THREE.PointLight(col, 7, 14, 1.6); l.position.set(x, 1.4, z); this.scene.add(l);

@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { stoneMat } from './sanctum.js';
 
+const LITE = matchMedia('(pointer: coarse)').matches;
 const rand = (seed) => () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
 const NOISE = /* glsl */`
 float h21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
@@ -38,7 +39,7 @@ export function buildMagic(W, { sdWalk, NODES, STREAM_Z }) {
 
   // ---------- pixies: tiny bright bodies looping figure-eights, flickering wings, sparkle trails; they gather round you ----------
   {
-    const P = 46, T = 16, n = P * T;
+    const P = 46, T = LITE ? 10 : 16, n = P * T;
     const homes = []; for (let i = 0; i < P; i++) { const [x, z] = onPath(rnd(), 5); homes.push([x, 1.2 + rnd() * 2.6, z, rnd(), rnd()]); }
     const g = attrGeo(n, [
       ['aHome', 4, (i, a, o) => { const h = homes[Math.floor(i / T)]; a[o] = h[0]; a[o + 1] = h[1]; a[o + 2] = h[2]; a[o + 3] = h[3]; }],
@@ -46,7 +47,7 @@ export function buildMagic(W, { sdWalk, NODES, STREAM_Z }) {
     ]);
     scene.add(pts(g, U, `attribute vec4 aHome; attribute vec2 aK; uniform float uT, uPx, uDusk; uniform vec3 uP; varying vec3 vC; varying float vA, vHead;
       vec3 path(float t, float s){ float w = .8 + s * .9; return vec3(sin(t * w + s * 40.) * 1.6, sin(t * w * 2. + s * 9.) * .45 + sin(t * 3.1 + s) * .15, sin(t * w * .5 + s * 20.) * 2.2); }
-      void main(){ float s = aHome.w, k = aK.x, t = uT - k * .035;
+      void main(){ float s = aHome.w, k = aK.x * (16. / float(${T})), t = uT - k * .035;
         vec3 h = aHome.xyz; float d = distance(h.xz, uP.xz), near = smoothstep(9., 3., d) * .75;
         vec3 ring = uP + vec3(cos(s * 6.28 + t * .9) * 1.7, 1.5 + sin(t * 1.3 + s * 7.) * .5, sin(s * 6.28 + t * .9) * 1.7);
         vec3 p = mix(h + path(t, s), ring + path(t, s) * .25, near);
@@ -145,7 +146,7 @@ export function buildMagic(W, { sdWalk, NODES, STREAM_Z }) {
 
   // ---------- ground mist: soft upright veils drifting low over the moss and the stream ----------
   {
-    const N = 300, base = new THREE.PlaneGeometry(1, 1); base.translate(0, 0.5, 0);
+    const N = LITE ? 180 : 300, base = new THREE.PlaneGeometry(1, 1); base.translate(0, 0.5, 0);
     const g = new THREE.InstancedBufferGeometry(); g.index = base.index; g.setAttribute('position', base.attributes.position); g.setAttribute('uv', base.attributes.uv);
     const pos = new Float32Array(N * 4);
     for (let i = 0; i < N; i++) {
@@ -303,10 +304,10 @@ function buildBranches(W, sdWalk, rnd, onPath) {
   const sway = (s) => { s.uniforms.uT = W.fxU.uT; s.uniforms.uDusk = W.fxU.uDusk; s.vertexShader = 'uniform float uT;\n' + s.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
     { float hang = clamp(1. - uv.y, 0., 1.); vec4 wp = modelMatrix * vec4(position, 1.); transformed.x += sin(uT * .9 + wp.x * .4 + wp.z * .3) * .22 * hang * hang; transformed.z += cos(uT * .7 + wp.x * .3) * .16 * hang * hang; }`); };
   if (green.length) { const m = new THREE.MeshStandardMaterial({ map: strandTex(0), alphaTest: 0.4, side: THREE.DoubleSide, roughness: 1, emissive: 0x0c1a08 }); m.onBeforeCompile = sway;
-    const ms = new THREE.Mesh(mergeGeometries(green), m); ms.userData.noHF = true; ms.castShadow = true; W.scene.add(ms); }
+    const ms = new THREE.Mesh(mergeGeometries(green), m); ms.userData.noHF = true; ms.castShadow = false; W.scene.add(ms); }
   if (bloom.length) { const m = new THREE.MeshStandardMaterial({ map: strandTex(1), alphaTest: 0.4, side: THREE.DoubleSide, roughness: 0.8, vertexColors: true });
     m.onBeforeCompile = (s) => { sway(s); s.fragmentShader = 'uniform float uDusk;\n' + s.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance = vColor * (.18 + uDusk * .5);'); };
-    const ms = new THREE.Mesh(mergeGeometries(bloom), m); ms.userData.noHF = true; ms.castShadow = true; W.scene.add(ms); }
+    const ms = new THREE.Mesh(mergeGeometries(bloom), m); ms.userData.noHF = true; ms.castShadow = false; W.scene.add(ms); }
   if (pods.length) {
     const U = W.fxU, g = attrGeo(pods.length * 2, [['aP', 4, (i, a, o) => { const p = pods[i >> 1]; a[o] = p[0]; a[o + 1] = p[1]; a[o + 2] = p[2]; a[o + 3] = p[3] + (i & 1) * 10; }]]);
     W.scene.add(pts(g, U, `attribute vec4 aP; uniform float uT, uPx, uDusk; varying float vA, vGlow;
@@ -350,7 +351,7 @@ function buildFlowers(W, sdWalk, rnd) {
     pi.setMatrixAt(i, M); ci.setMatrixAt(i, M.clone().multiply(off));
     pi.setColorAt(i, c.setHSL(((it.hue % 1) + 1) % 1, 0.88, 0.58));
   });
-  pi.castShadow = true; pi.userData.noHF = ci.userData.noHF = si.userData.noHF = true; W.scene.add(pi); W.scene.add(ci); W.scene.add(si);
+  pi.castShadow = false; pi.userData.noHF = ci.userData.noHF = si.userData.noHF = true; W.scene.add(pi); W.scene.add(ci); W.scene.add(si);
 }
 
 // ---------- vines spiralling up the trunks beside the path ----------
@@ -370,7 +371,7 @@ function buildTrunkVines(W, sdWalk, rnd) {
     }
   }
   if (!parts.length) return;
-  const m = new THREE.Mesh(mergeGeometries(parts), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 })); m.castShadow = true; m.userData.noHF = true; W.scene.add(m);
+  const m = new THREE.Mesh(mergeGeometries(parts), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 })); m.castShadow = false; m.userData.noHF = true; W.scene.add(m);
 }
 
 // ---------- giant glowing mushrooms: tall curving stems, broad caps, gills that shine underneath ----------
