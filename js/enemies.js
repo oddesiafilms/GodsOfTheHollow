@@ -76,6 +76,7 @@ export class Enemy {
       if (this.y <= 0) { this.y = 0; const v = this.vy; this.vy = 0; if (this.state === 'air') this.land(v); }
       this.root.position.y = this.y;
     }
+    if (this.hitFlash > 0) { this.hitFlash = Math.max(0, this.hitFlash - dt * 9); this.wounds?.flash(this.hitFlash); }
     if (this.state === 'dead') return this.stDead(dt);
     if (this.time - this.lastHit > RULES.postureRegenDelay && this.state !== 'broken' && this.state !== 'finished')
       this.post = Math.max(0, this.post - this.postRegen * dt);
@@ -224,7 +225,7 @@ export class Enemy {
       return 'hit';
     }
     const brokenBonus = this.state === 'broken' ? 1.4 : 1;
-    this.hp -= hit.dmg * brokenBonus;
+    this.hp -= hit.dmg * brokenBonus; this.hitFlash = 1;
     if (this.state !== 'broken') this.post += hit.post * D.enemyPosture;
     if (this.hp <= 0) { this.die(); return 'killed'; }
     if (this.post >= this.maxPost && this.state !== 'broken') { this.breakPosture(); return 'broken'; }

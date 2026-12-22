@@ -9,7 +9,7 @@ export function enableWounds(model, bones) {
   if (!model || !bones?.length) return null;
   const uW = Array.from({ length: MAX }, () => new THREE.Vector4(0, -999, 0, 0));   // world position, size (0 = unused)
   const uD = Array.from({ length: MAX }, () => new THREE.Vector4(1, 0, 0, 0));      // cut direction, 1 = puncture
-  const U = { uW: { value: uW }, uD: { value: uD }, uDis: { value: 0 } };
+  const U = { uW: { value: uW }, uD: { value: uD }, uDis: { value: 0 }, uFlash: { value: 0 } };
   model.traverse(o => {
     if (!o.isSkinnedMesh) return;
     // always start from the untouched original: soldiers cloned from one model share it
@@ -17,11 +17,11 @@ export function enableWounds(model, bones) {
     const m = o.material = src.clone(); BASE.set(m, src);
     m.onBeforeCompile = function (sh, r) {
       if (prev) prev.call(this, sh, r);
-      sh.uniforms.uW = U.uW; sh.uniforms.uD = U.uD; sh.uniforms.uDis = U.uDis;
+      sh.uniforms.uW = U.uW; sh.uniforms.uD = U.uD; sh.uniforms.uDis = U.uDis; sh.uniforms.uFlash = U.uFlash;
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWoundP;')
         .replace('#include <skinning_vertex>', '#include <skinning_vertex>\nvWoundP = (modelMatrix * vec4(transformed, 1.)).xyz;');
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-          uniform vec4 uW[${MAX}]; uniform vec4 uD[${MAX}]; uniform float uDis; varying vec3 vWoundP; float woundAmt = 0., disEdge = 0.;
+          uniform vec4 uW[${MAX}]; uniform vec4 uD[${MAX}]; uniform float uDis, uFlash; varying vec3 vWoundP; float woundAmt = 0., disEdge = 0.;
           float wHash(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
           float wNoise(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
             return mix(mix(mix(wHash(i), wHash(i + vec3(1,0,0)), f.x), mix(wHash(i + vec3(0,1,0)), wHash(i + vec3(1,1,0)), f.x), f.y),
@@ -50,7 +50,7 @@ export function enableWounds(model, bones) {
             }
             diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(.11, .008, .005), vec3(.025, .001, .001), core), w * .93);
           }`)
-        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3(1., .32, .06) * disEdge * 2.4;')
+        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3(1., .32, .06) * disEdge * 2.4 + vec3(1., .82, .62) * uFlash * .55 * diffuseColor.rgb * 3.;')
         .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, .22, woundAmt);')
         .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = mix(metalnessFactor, 0., woundAmt);');
     };
@@ -78,6 +78,7 @@ export function enableWounds(model, bones) {
     },
     count: () => list.length,
     dissolve(v) { U.uDis.value = v; },
-    clear() { list.length = 0; U.uDis.value = 0; },
+    flash(v) { U.uFlash.value = v; },
+    clear() { list.length = 0; U.uDis.value = 0; U.uFlash.value = 0; },
   };
 }
