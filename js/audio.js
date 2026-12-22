@@ -159,6 +159,19 @@ export const sfx = {
     o.connect(bp); bp.connect(lp); lp.connect(g); g.connect(master); o.start(t); vib.start(t); o.stop(t + dur + 0.05); vib.stop(t + dur + 0.05);
     noise(dur * 0.8, { type: 'bandpass', f0: 1400, f1: 900, q: 1.2, gain: 0.05 * near, attack: 0.2 });
   },
+  // a snarl (hound) or a deep rumble (the beast): a rough voice shaken by a fast tremor
+  growl(near = 1, deep = false) {
+    if (!ctx || near <= 0.02) return;
+    const t = ctx.currentTime, dur = deep ? 0.9 : 0.45, f0 = deep ? 55 + Math.random() * 10 : 120 + Math.random() * 30;
+    const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.setValueAtTime(f0, t); o.frequency.linearRampToValueAtTime(f0 * (deep ? 0.8 : 1.3), t + dur);
+    const am = ctx.createOscillator(); am.frequency.value = deep ? 18 : 28; const amg = ctx.createGain(); amg.gain.value = 0.5;
+    const g = ctx.createGain(); g.gain.value = 0;
+    const vca = ctx.createGain(); vca.gain.value = 0.5; am.connect(amg); amg.connect(vca.gain);
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = deep ? 420 : 900; lp.Q.value = 3;
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime((deep ? 0.5 : 0.22) * near, t + 0.06); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(vca); vca.connect(lp); lp.connect(g); g.connect(master); o.start(t); am.start(t); o.stop(t + dur + 0.05); am.stop(t + dur + 0.05);
+    noise(dur * 0.7, { type: 'bandpass', f0: deep ? 300 : 1200, f1: deep ? 160 : 700, q: 1.5, gain: (deep ? 0.12 : 0.06) * near, attack: 0.03 });
+  },
   felled(great) { sample(great ? 'great_felled' : 'felled', { gain: 0.8, vary: 0 }); },
   unsheath() { sample('unsheath', { gain: 0.6 }); },
   thud() { noise(0.28, { type: 'lowpass', f0: 380, f1: 55, gain: 0.55, attack: 0.004 }); },

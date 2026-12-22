@@ -416,6 +416,7 @@ export class Hound extends Enemy {
     this.real = !!real; if (real) { this.bodyHalf = 0.45; this.radius = 0.42; real.scale = 0.75; }   // scale here only sizes its warning flashes
     this.init(real || buildHound({ scale: 1.1 }), real ? CHOUND_CLIPS : HOUND_CLIPS);
   }
+  beginAttack(name) { super.beginAttack(name); sfx.growl(Math.max(0.2, 1 - this.distP() / 20)); }
   locoBase(dt, s) { return this.real ? hound2Loco(this.phase, s, this.time) : houndLoco(this.phase, s, this.time); }
   moveAnim(dt) { const sp = Math.hypot(this.vel.x, this.vel.z); this.phase += dt * (4 + sp * 1.6); this.stepSound('paw', sp); this.anim.update(dt, this.locoBase(dt, sp / this.runSpeed)); }
   stBroken(dt) {
@@ -543,7 +544,7 @@ export class Gorgemaw extends Enemy {
     if (this.hp <= 0) { this.hp = 0; this.die(); return; }
     this.setState('recover'); this.anim.stop(0.3); this.cool = 1.4;
   }
-  beginAttack(name) { super.beginAttack(name); this.spat = false; }
+  beginAttack(name) { super.beginAttack(name); this.spat = false; if (name !== 'roar' && name !== 'spit') sfx.growl(Math.max(0.3, 1 - this.distP() / 30), true); }
   awaken() {
     if (this.engaged) return;
     this.engaged = true; this.aggro = true; this.game.mini = this; this.game.miniIntroT = 2.6;
