@@ -196,6 +196,7 @@ export function bakeHFAO(renderer, scene, { region = { x0: -48, x1: 48, z0: -152
 
 // opt every lit material in the scene in (keeps each material's own shader tweaks and program cache key);
 // world surfaces also get dirt and moss, characters (under the excluded roots) only the soft shade
+export const HFOPT = { grime: true };   // the painted hub keeps its surfaces clean: soft shadow only
 export function applyHFAO(root, exclude = []) {
   const chars = new Set(); for (const r of exclude) r && r.traverse(o => chars.add(o));
   const done = new Set();
@@ -204,7 +205,7 @@ export function applyHFAO(root, exclude = []) {
     for (const m of ms) {
       if (!m || done.has(m) || !(m.isMeshStandardMaterial || m.isMeshLambertMaterial || m.isMeshPhongMaterial) || m.userData.hf) continue;
       done.add(m); m.userData.hf = true;
-      const grime = !chars.has(o) && !o.isSkinnedMesh && !m.transparent;
+      const grime = HFOPT.grime && !m.flatShading && !chars.has(o) && !o.isSkinnedMesh && !m.transparent;
       const prev = m.onBeforeCompile, key = m.customProgramCacheKey();
       m.onBeforeCompile = function (sh, r) { if (prev) prev.call(this, sh, r); Object.assign(sh.uniforms, HF); };
       m.customProgramCacheKey = () => (grime ? 'hfg|' : 'hf|') + key;

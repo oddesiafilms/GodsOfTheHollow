@@ -9,7 +9,7 @@ import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { Input } from './input.js';
-import { bakeHFAO, applyHFAO } from './hfao.js';
+import { bakeHFAO, applyHFAO, HFOPT } from './hfao.js';
 import { Blood } from './blood.js';
 // depth haze: clear air close by, thickening past ~20 m so the far city and hills fall back into the smoke
 THREE.ShaderChunk.fog_fragment = THREE.ShaderChunk.fog_fragment.replace('float fogFactor = 1.0 - exp( - fogDensity * fogDensity * vFogDepth * vFogDepth );',
@@ -31,8 +31,14 @@ import { initAudio, sfx, setTension, setRiver, setWind, playMusic, stopMusic, am
 import { LAYOUT as _L } from './world.js';
 import { UI, store } from './ui.js';
 import { Story, setObjective } from './story.js';
+import { Sanctum, loadProps, WORLDS, getShards, addShard, makePortal, stoneMat } from './sanctum.js';
 
 const Q = new URLSearchParams(location.search);
+// which world this page load is: the Hollow Sanctum (the hub) unless a portal sent us elsewhere
+const WORLD = Q.get('world') || 'sanctum', HUB = WORLD === 'sanctum';
+if (HUB) HFOPT.grime = false;
+// in the hub there is no story to play out yet: a quiet stand-in for Wenna's dialogue
+const NO_STORY = { active: false, near: false, npc: null, rig: null, update() { }, camera() { }, talk(l, cb) { if (cb) cb(); }, talkAgain() { } };
 
 class Game {
   constructor() {
@@ -58,25 +64,25 @@ class Game {
     this.input = new Input(this.canvas);
     this.fx = new FX(this.scene, this.camera);
     this.blood = new Blood(this.scene);
-    this.world = new World(this.scene, this.quality); this.world.camera = this.camera;
+    this.world = HUB ? new Sanctum(this.scene, this.quality) : new World(this.scene, this.quality); this.world.camera = this.camera;
     this.hud = new HUD();
     this.tokens = new Tokens();
     this.player = new Player(this);
-    this.story = new Story(this);
+    this.story = HUB ? NO_STORY : new Story(this);
     this.enemies = [];
-    this.spawnEnemies();
+    if (!HUB) this.buildCausewayExtras();
     // the fallen: two lie in front of the feeding hounds, the rest along the causeway and in the courtyard
-    spawnCorpses(this, [{ x: -2.3, z: -55.8, ry: 1.2 }, { x: 2.5, z: -58.7, ry: -0.6, pose: 1 }, { x: 4.4, z: -15, ry: 2.4 }, { x: -4.6, z: -38 },
+    if (!HUB) spawnCorpses(this, [{ x: -2.3, z: -55.8, ry: 1.2 }, { x: 2.5, z: -58.7, ry: -0.6, pose: 1 }, { x: 4.4, z: -15, ry: 2.4 }, { x: -4.6, z: -38 },
       { x: 4.8, z: -71, pose: 2 }, { x: -3.6, z: -88 }, { x: 9, z: -110 }, { x: -11, z: -126, pose: 1 }]);
     // soft sky shadow in corners, at wall feet and under arches, baked from the finished level
-    try { const t0 = performance.now(); bakeHFAO(this.renderer, this.scene, { exclude: [this.player.root, ...this.enemies.map(e => e.root), this.story.npc?.root, this.story.rig?.root].filter(Boolean) }); this.hfaoMs = performance.now() - t0; }
+    try { const t0 = performance.now(); bakeHFAO(this.renderer, this.scene, { ...(HUB ? { region: { x0: -30, x1: 30, z0: -30, z1: 30 }, texel: 0.25 } : {}), exclude: [this.player.root, ...this.enemies.map(e => e.root), this.story.npc?.root, this.story.rig?.root].filter(Boolean) }); this.hfaoMs = performance.now() - t0; }
     catch (e) { console.warn('sky shadow bake failed', e); }
     // cut-out leaves, grass and cloth get smooth edges from the multisampling
     this.scene.traverse(o => { const m = o.material; if (m && m.alphaTest > 0) { m.alphaToCoverage = true; m.needsUpdate = true; } });
     this.camYaw = 0; this.camPitch = 0.28; this.camDist = 5.4; this.camLook = new THREE.Vector3(); this.zoomT = 0;
     this.lockTarget = null; this.lockHold = -1; this.timeScale = 1; this.hitstopT = 0; this.slowT = 0;
     this.mode = 'title'; this.bossActive = false; this.bossDefeated = false; this.hints = new Set();
-    this.checkpoint = LAYOUT.shrines[0];
+    this.checkpoint = HUB ? { id: 'start' } : LAYOUT.shrines[0];
     this.setupComposer();
     this.applyQuality();
     this.ui = new UI(this);
@@ -86,6 +92,32 @@ class Game {
     document.getElementById('loading').classList.add('hidden');
     requestAnimationFrame(t => this.loop(t));
     window.game = this;
+    // arriving through a portal: straight into play, out of the dark
+    if (Q.has('go')) {
+      const fade = document.getElementById('fade'); fade.style.transition = 'none'; fade.classList.add('on');
+      this.start(true);
+      requestAnimationFrame(() => { fade.style.transition = ''; fade.classList.remove('on'); });
+      // sound and full screen can only start from a touch: take the first one
+      const wake = () => { initAudio(); if (matchMedia('(pointer: coarse)').matches) try { document.documentElement.requestFullscreen?.().catch(() => { }); } catch (e) { } removeEventListener('pointerdown', wake); };
+      addEventListener('pointerdown', wake);
+    }
+  }
+
+  buildCausewayExtras() {
+    this.spawnEnemies();
+    // the way home: a portal back to the Sanctum at the back of the ferry landing
+    const pt = this.homePortal = makePortal({ color: [1.0, 0.85, 0.55], kind: 6, open: true, seed: 9 });
+    pt.group.position.set(0, 0, 17.4); pt.group.rotation.y = Math.PI; this.scene.add(pt.group);
+    for (const s of [-1, 1]) this.world.obstacles.push({ x: s * (pt.W / 2 + pt.PW / 2), z: 17.4, r: 0.72 });
+    this.homeU = pt.mat.uniforms; pt.light.intensity = 3.5; stoneMat().color.set(0x77726c);   // ashen stone, to match this world
+  }
+  // walk through a portal: fade to black, remember where we came from, load the other world
+  travel(id) {
+    if (this.traveling) return; this.traveling = true;
+    sfx.shrine(); this.player.vel.set(0, 0, 0); this.player.setState('cutscene');
+    document.getElementById('fade').classList.add('on');
+    store.set('goth.from', WORLD);
+    setTimeout(() => { const u = new URL(location.href); u.searchParams.set('world', id); u.searchParams.set('go', '1'); location.href = u.toString(); }, 900);
   }
 
   spawnEnemies() {
@@ -157,7 +189,7 @@ class Game {
           gl_FragColor = vec4(clamp(o, 0., 1.), 1.); }` });
     this.composer.addPass(this.sharpen);
     // the look, tuned against real overcast photos with clear air fixed (tools/tune.py)
-    this.setLook({"exposure": 1.1125, "contrast": 0.98, "saturation": 0.87, "hemi": 1.55, "sun": 2.8, "bright": 0.0325, "env": 0.5125, "fogDensity": 0.0047, "haze": 0.3, "mist": 0.18, "shafts": 0.0, "fogL": 1.0, "skyExp": 1.05});
+    this.setLook(this.world.look || {"exposure": 1.1125, "contrast": 0.98, "saturation": 0.87, "hemi": 1.55, "sun": 2.8, "bright": 0.0325, "env": 0.5125, "fogDensity": 0.0047, "haze": 0.3, "mist": 0.18, "shafts": 0.0, "fogL": 1.0, "skyExp": 1.05});
   }
   applyAO() { if (this.gtao) this.gtao.enabled = !!this.ao && this.quality === 'high'; }
   applyQuality() {
@@ -204,7 +236,7 @@ class Game {
     this.respawn();
   }
 
-  start() {
+  start(arrived = false) {
     initAudio();
     document.addEventListener('visibilitychange', () => { if (document.hidden && this.mode === 'play') this.pause(true); });
     const fade = document.getElementById('fade'); fade.classList.add('on'); setTimeout(() => fade.classList.remove('on'), 60);
@@ -218,6 +250,8 @@ class Game {
     document.getElementById('touch').classList.toggle('hidden', !touch);
     this.mode = 'play';
     this.resize();
+    if (HUB) return this.hubStart(arrived);
+    if (arrived && store.get('goth.from', '') === 'sanctum') { this.placeAtCheckpoint(true); }
     if (Q.has('boss')) { this.checkpoint = LAYOUT.shrines[1]; this.world.shrineObjs[1].lit = true; this.world.setFlame(this.world.shrineObjs[1].flame, true); this.respawn(); return; }
     // opening: wake on the ferry dock; Wenna explains what has happened and what to do
     const W = LAYOUT.wenna, p = this.player;
@@ -227,6 +261,12 @@ class Game {
     p.setState('cutscene', 'kneelBroken'); p.anim.t = 1.6;
     this.camYaw = p.yaw + Math.PI;
     this.introWake = 1.4;
+  }
+
+  hubStart(arrived) {
+    const n = getShards().length;
+    setObjective(n >= 6 ? 'The crown is whole. The seal is waking' : `Crown Shards ${n} / 6 · Step through a portal`);
+    if (!arrived) { this.hud.big('THE HOLLOW SANCTUM', 'Six doors. Six shards. Choose your road.', '', 4); this.hint('move'); }
   }
 
   pause(on) {
@@ -288,13 +328,14 @@ class Game {
     this.bossDefeated = true; this.bossActive = false; stopMusic(3); setTimeout(() => sfx.felled(true), 900);
     this.slowmo(0.25, 1.4);
     setTimeout(() => {
-      this.hud.big('WARDEN FALLEN', 'The causeway is open', '', 5);
-      setObjective('Enter the capital and find the first Crown Shard');
+      addShard('causeway');
+      this.hud.big('WARDEN FALLEN', 'The Ember Shard is yours', '', 5);
+      setObjective('Return to the Sanctum through the portal at the landing');
       this.world.setFogGate(false); setTension(0.2);
       this.hud.say([
         { who: 'WENNA GRAFT', text: 'Three hundred years at his post, and no one ever told him to stand down.', dur: 4 },
         { who: 'WENNA GRAFT', text: 'Did you notice? He faced the bridge, with his back to the city. Like he wasn\'t keeping enemies out. Like he was keeping something in.', dur: 6 },
-        { text: 'End of the Stage 1 prototype. Keep exploring, or restart from the pause menu.', dur: 6 },
+        { text: 'The Ember Shard is yours. The portal at the ferry landing leads back to the Sanctum.', dur: 6 },
       ]);
     }, 1600);
   }
@@ -306,6 +347,11 @@ class Game {
 
   placeAtCheckpoint(initial = false) {
     const c = this.checkpoint;
+    if (HUB && c.id === 'start') {
+      const a = this.world.arrive(Q.has('go') ? store.get('goth.from', '') : '');
+      const pos = new THREE.Vector3(a.x, 0, a.z); this.player.reset(pos, a.yaw); this.player.wounds?.clear();
+      this.camYaw = a.yaw + Math.PI; this.camPitch = 0.28; this.camLook.copy(pos).setY(1.5); return;
+    }
     const pos = c.id === 'start' ? new THREE.Vector3(LAYOUT.spawn.x, 0, LAYOUT.spawn.z) : new THREE.Vector3(c.x - 1.6, 0, c.z - 1.6);
     this.player.reset(pos, Math.PI); this.player.wounds?.clear();
     this.camYaw = 0; this.camPitch = 0.28;
@@ -317,8 +363,9 @@ class Game {
     for (const e of this.enemies) { if ((e === this.boss && this.bossDefeated) || (e.isMini && e.felled)) continue; e.reset(); }
     if (this.mini && this.mini.prevObjective) setObjective(this.mini.prevObjective);
     this.mini = null;
-    if (this.bossDefeated) { this.boss.state = 'gone'; this.boss.root.visible = false; this.boss.alive = false; }
+    if (this.bossDefeated && this.boss) { this.boss.state = 'gone'; this.boss.root.visible = false; this.boss.alive = false; }
     this.bossActive = false; this.world.setFogGate(false); this.world.fogGate.material.uniforms.op.value = 0; stopMusic(1.5);
+    if (HUB) { this.hubStart(true); this.hud.clearCaptions(); this.lockTarget = null; return; }
     if (!this.bossDefeated) setObjective('Cross the Causeway of Ash and reach the capital');
     if (!this.bossDefeated) for (const f of this.world.braziers) this.world.setFlame(f, false);
     this.hud.clearCaptions(); setTension(0);
@@ -393,7 +440,7 @@ class Game {
     for (const e of this.enemies) e.update(sim);
     this.updateTriggers(dt, inp);
     this.world.update(sim, this.player.pos);
-    { const p = this.player.pos, d = Math.abs(p.z - _L.riverZ(p.x)); setRiver(Math.max(0, 1 - Math.max(0, d - 3) / 18));
+    { const p = this.player.pos, d = HUB ? 99 : Math.abs(p.z - _L.riverZ(p.x)); setRiver(Math.max(0, 1 - Math.max(0, d - 3) / 18));
       const T = this.world.windT ? this.world.windT.value : 0; setWind(Math.max(0, Math.sin(T * 1.3 + p.x * .08 + p.z * .05))); ambientTick(dt, this.bossActive || (this.mini && this.mini.alive && this.mini.engaged) ? 0 : 1);
       let fd = 99; for (const f of this.world.flames) if (f.lit !== false && f.grp.visible) fd = Math.min(fd, f.grp.position.distanceTo(p)); setFire(Math.max(0, 1 - fd / 9) ** 1.5); }
     this.world.followShadow(this.player.pos);
@@ -423,6 +470,11 @@ class Game {
 
   updateTriggers(dt, inp) {
     const p = this.player;
+    if (HUB) return this.hubTriggers(dt, inp);
+    if (this.homePortal) {   // the way back to the Sanctum
+      this.homeU.uT.value += dt;
+      if (p.alive && !this.traveling && Math.abs(p.pos.x) < this.homePortal.W / 2 - 0.25 && Math.abs(p.pos.z - 17.4) < 0.3) return this.travel('sanctum');
+    }
     if (p.pos.z < -12) this.hint('lock');
     if (p.pos.z < -33 && !document.getElementById('touch').classList.contains('hidden')) this.hint('dodgeSwipe');
     if (!this.hints.has('parry') && this.enemies.some(e => e.state === 'attack' && !e.isBoss && e.distP() < 4)) this.hint('parry');
@@ -446,6 +498,20 @@ class Game {
     // boss arena
     if (!this.bossActive && !this.bossDefeated && p.alive && p.pos.z < LAYOUT.fogGateZ - 1.5 && this.boss.state === 'dormant') this.beginBoss();
     if (!this.bossDefeated && !this.saidGate && p.pos.z < -90) { this.saidGate = true; this.hud.say([{ who: 'WENNA GRAFT', text: 'His order was to hold this bridge. No one ever told him to stop.', dur: 3.8 }]); }
+  }
+
+  hubTriggers(dt, inp) {
+    const p = this.player, W = this.world;
+    if (p.alive && !this.traveling) {
+      const q = W.portalAt(p.pos);
+      if (q && q.open) return this.travel(q.id);
+    }
+    const n = W.nearPortal(p.pos, 6.5);
+    if (n !== this._nearP) {
+      this._nearP = n;
+      if (n) this.hud.toast(n.open ? `${n.name} · ${getShards().includes(n.id) ? n.shard + ' claimed' : 'Walk through to enter'}` : `${n.name} · The way is not yet open`, 2.6);
+    }
+    this.hud.prompt(null);
   }
 
   rest(s) {
@@ -474,6 +540,7 @@ class Game {
   // ---------- camera ----------
   titleCam(dt) {
     this.titleT = (this.titleT || 0) + dt;
+    if (this.world.titleCam) return this.world.titleCam(this.camera, this.titleT);
     const a = this.titleT * 0.05;
     this.camera.position.set(Math.sin(a) * 9 + 3, 3.2, 6 + Math.cos(a) * 4);
     this.camera.lookAt(0, 1.5, -14);
@@ -548,7 +615,7 @@ class Game {
   render() { if (this.sharpen) this.sharpen.uniforms.uT.value = performance.now() / 1000; if (this.quality === 'high') this.composer.render(); else this.renderer.render(this.scene, this.camera); }
 }
 
-Promise.all([loadTerrainData(), loadKit(), loadScans(), loadChars(), loadSkins(), loadCreatures({ hound: 'assets/chars/ash_hound.glb', gorgemaw: 'assets/chars/gorgemaw.glb' })]).then(() => { try { new Game(); }
+Promise.all(HUB ? [loadChars(), loadSkins(), loadProps()] : [loadTerrainData(), loadKit(), loadScans(), loadChars(), loadSkins(), loadCreatures({ hound: 'assets/chars/ash_hound.glb', gorgemaw: 'assets/chars/gorgemaw.glb' })]).then(() => { try { new Game(); }
 catch (e) {
   document.getElementById('loading').textContent = 'Could not start: ' + e.message;
   console.error(e);
