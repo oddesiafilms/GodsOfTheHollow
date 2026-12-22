@@ -184,6 +184,26 @@ export function setWind(gust) {   // swell the wind with the gusts that bend the
   ambience.g.gain.setTargetAtTime(0.04 + gust * 0.07, ctx.currentTime, 0.6);
 }
 
+// a great bell somewhere in the capital, far off and muffled, every minute or so
+let bellT = 25;
+export function ambientTick(dt, calm = 1) {
+  if (!ctx || !enabled) return;
+  bellT -= dt; if (bellT > 0) return;
+  bellT = 55 + Math.random() * 40;
+  if (calm < 0.5) return;
+  const t0 = ctx.currentTime, f0 = 98 + Math.random() * 6;
+  const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 900; lp.connect(master);
+  for (let k = 0; k < 3; k++) {   // three slow strokes
+    const t = t0 + k * 3.2;
+    [[1, 0.05], [2, 0.03], [2.4, 0.022], [3, 0.015], [4.2, 0.01], [5.4, 0.006]].forEach(([m, g]) => {
+      const o = ctx.createOscillator(); o.frequency.value = f0 * m * (1 + (Math.random() - 0.5) * 0.004);
+      const gn = ctx.createGain(); gn.gain.setValueAtTime(0.0001, t); gn.gain.exponentialRampToValueAtTime(g, t + 0.02);
+      gn.gain.exponentialRampToValueAtTime(0.0001, t + 6 - m * 0.6);
+      o.connect(gn); gn.connect(lp); o.start(t); o.stop(t + 6.2);
+    });
+  }
+}
+
 export function setTension(level) {   // 0 calm .. 1 boss
   if (!ambience || !ctx) return;
   ambience.dg.gain.setTargetAtTime(0.03 + level * 0.06, ctx.currentTime, 1.5);
